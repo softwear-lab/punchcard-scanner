@@ -777,6 +777,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
       };
 
+      const avgCellW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y)) / cols;
+      const avgCellH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y)) / rows;
+      const minCellPx = Math.max(1, Math.min(avgCellW, avgCellH));
+      const effectiveRadius = Math.min(radius, Math.max(1, Math.floor(minCellPx * 0.35)));
+      const effectiveMargin = margin > 0 ? Math.min(0.32, Math.max(margin, 1.35 / minCellPx)) : 0;
+
       digitizedGrid = [];
 
       for (let r = 0; r < rows; r++) {
@@ -787,11 +793,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (currentPatternType === 'punchcard') {
             const pt = mapUVtoXY((c + 0.5) / cols, (r + 0.5) / rows);
             let rSum = 0, gSum = 0, bSum = 0, count = 0;
-            for (let dy = -radius; dy <= radius; dy++) {
+            for (let dy = -effectiveRadius; dy <= effectiveRadius; dy++) {
               const sy = pt.y + dy;
               if (sy < 0 || sy >= imgH) continue;
-              for (let dx = -radius; dx <= radius; dx++) {
-                if (dx * dx + dy * dy > radius * radius) continue;
+              for (let dx = -effectiveRadius; dx <= effectiveRadius; dx++) {
+                if (dx * dx + dy * dy > effectiveRadius * effectiveRadius) continue;
                 const sx = pt.x + dx;
                 if (sx < 0 || sx >= imgW) continue;
                 const pixelIdx = (sy * imgW + sx) * 4;
@@ -808,10 +814,10 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             val = invert ? (1 - isMarked) : isMarked;
           } else if (currentPatternType === 'cross_stitch') {
-            const u0 = (c + margin) / cols;
-            const u1 = (c + 1 - margin) / cols;
-            const v0 = (r + margin) / rows;
-            const v1 = (r + 1 - margin) / rows;
+            const u0 = (c + effectiveMargin) / cols;
+            const u1 = (c + 1 - effectiveMargin) / cols;
+            const v0 = (r + effectiveMargin) / rows;
+            const v1 = (r + 1 - effectiveMargin) / rows;
             let darkPoints = 0, diagDarkPoints = 0, plusDarkPoints = 0;
             const steps = 7;
             const totalSamples = steps * steps;
@@ -1664,34 +1670,174 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       // =====================================================================
-      // GRID SIZE ESTIMATION: Rectify Detected Quad & Estimate (Cols, Rows)
+      // HIGH-RES REFINEMENT & GRID SIZE ESTIMATION (Preserves Fine 4-5px Cells)
       // =====================================================================
-      const estimateGridDimensions = (quad) => {
-        const [qTL, qTR, qBL, qBR] = quad;
+      const buildHiResGray = () => {
+        const hiMaxDim = 1600;
+        let hiW = digiImage.width;
+        let hiH = digiImage.height;
+        if (hiW > hiMaxDim || hiH > hiMaxDim) {
+          const s = Math.min(hiMaxDim / hiW, hiMaxDim / hiH);
+          hiW = Math.max(64, Math.round(hiW * s));
+          hiH = Math.max(64, Math.round(hiH * s));
+        }
+        const hiCanvas = document.createElement('canvas');
+        hiCanvas.width = hiW;
+        hiCanvas.height = hiH;
+        const hiCtx = hiCanvas.getContext('2d');
+        hiCtx.drawImage(digiImage, 0, 0, hiW, hiH);
+        const hiRgba = hiCtx.getImageData(0, 0, hiW, hiH).data;
+        const hiGray = new Float32Array(hiW * hiH);
+        for (let i = 0; i < hiW * hiH; i++) {
+          const p = i * 4;
+          hiGray[i] = 0.299 * hiRgba[p] + 0.587 * hiRgba[p + 1] + 0.114 * hiRgba[p + 2];
+        }
+        return { hiGray, hiW, hiH };
+      };
+
+      const sampleHiBilinear = (hiGray, hiW, hiH, fx, fy) => {
+        const x0 = Math.max(0, Math.min(hiW - 1, Math.floor(fx)));
+        const y0 = Math.max(0, Math.min(hiH - 1, Math.floor(fy)));
+        const x1 = Math.min(hiW - 1, x0 + 1);
+        const y1 = Math.min(hiH - 1, y0 + 1);
+        const tx = Math.max(0, Math.min(1, fx - x0));
+        const ty = Math.max(0, Math.min(1, fy - y0));
+        const v00 = hiGray[y0 * hiW + x0];
+        const v10 = hiGray[y0 * hiW + x1];
+        const v01 = hiGray[y1 * hiW + x0];
+        const v11 = hiGray[y1 * hiW + x1];
+        return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+      };
+
+      // Snap quad edges to the sub-pixel center of a printed dark (or light) frame line
+      // when all 4 edges have a crisp border stroke flanked by contrasting exterior & interior.
+      const refineBorderQuadOnHiRes = (hiQuad, hiGray, hiW, hiH) => {
+        const invert = Boolean(chkInvert && chkInvert.checked);
+        const cx = 0.25 * (hiQuad[0].x + hiQuad[1].x + hiQuad[2].x + hiQuad[3].x);
+        const cy = 0.25 * (hiQuad[0].y + hiQuad[1].y + hiQuad[2].y + hiQuad[3].y);
+        const edgeDefs = [
+          [hiQuad[0], hiQuad[1]], // top
+          [hiQuad[1], hiQuad[3]], // right
+          [hiQuad[3], hiQuad[2]], // bottom
+          [hiQuad[2], hiQuad[0]]  // left
+        ];
+
+        const fittedLines = [];
+        for (let e = 0; e < 4; e++) {
+          const A = edgeDefs[e][0];
+          const B = edgeDefs[e][1];
+          const dx = B.x - A.x;
+          const dy = B.y - A.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 40) return hiQuad;
+
+          // Unit inward normal pointing toward quad centroid
+          let nx = -dy / len;
+          let ny = dx / len;
+          const mx = 0.5 * (A.x + B.x);
+          const my = 0.5 * (A.y + B.y);
+          if ((cx - mx) * nx + (cy - my) * ny < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+
+          const numSamples = 60;
+          const pts = [];
+          const searchR = 7;
+
+          for (let s = 0; s < numSamples; s++) {
+            const t = 0.06 + (0.88 * s) / (numSamples - 1);
+            const bx = A.x + dx * t;
+            const by = A.y + dy * t;
+
+            // Sample profile along normal: negative d = outward, positive d = inward
+            const prof = [];
+            for (let d = -searchR - 3; d <= searchR + 3; d++) {
+              const px = bx + nx * d;
+              const py = by + ny * d;
+              if (px < 1 || px >= hiW - 2 || py < 1 || py >= hiH - 2) {
+                prof.push(invert ? 0 : 255);
+              } else {
+                prof.push(sampleHiBilinear(hiGray, hiW, hiH, px, py));
+              }
+            }
+            const off = searchR + 3;
+
+            // Find strongest dark (or bright if inverted) ridge within [-searchR, +searchR]
+            let bestD = null;
+            let bestContrast = 0;
+            for (let d = -searchR; d <= searchR; d++) {
+              const v = prof[off + d];
+              const outerRef = Math.max(prof[off + d - 2], prof[off + d - 3]);
+              const innerRef = Math.max(prof[off + d + 2], prof[off + d + 3]);
+              const outerMin = Math.min(prof[off + d - 2], prof[off + d - 3]);
+              const innerMin = Math.min(prof[off + d + 2], prof[off + d + 3]);
+              const cOut = invert ? (v - outerMin) : (outerRef - v);
+              const cIn = invert ? (v - innerMin) : (innerRef - v);
+              // Must contrast cleanly on BOTH sides (true printed line, not a step edge of a card)
+              if (cOut >= 35 && cIn >= 25) {
+                const score = Math.min(cOut, cIn) + 0.25 * (cOut + cIn);
+                if (score > bestContrast) {
+                  bestContrast = score;
+                  bestD = d;
+                }
+              }
+            }
+
+            if (bestD !== null) {
+              // Parabolic / weighted sub-pixel center around bestD
+              const vL = prof[off + bestD - 1];
+              const vC = prof[off + bestD];
+              const vR = prof[off + bestD + 1];
+              const denom = (vL - 2 * vC + vR);
+              let subD = bestD;
+              if (Math.abs(denom) > 1e-4) {
+                const delta = 0.5 * (vL - vR) / denom;
+                subD = bestD + Math.max(-0.5, Math.min(0.5, delta));
+              }
+              pts.push({ x: bx + nx * subD, y: by + ny * subD });
+            }
+          }
+
+          if (pts.length < Math.floor(numSamples * 0.65)) {
+            return hiQuad; // Not a full 4-sided printed border frame
+          }
+          const line = fitLineIRLS(pts);
+          if (!line) return hiQuad;
+          fittedLines.push(line);
+        }
+
+        const refined = [
+          intersectLines(fittedLines[3], fittedLines[0]), // TL
+          intersectLines(fittedLines[0], fittedLines[1]), // TR
+          intersectLines(fittedLines[2], fittedLines[3]), // BL
+          intersectLines(fittedLines[1], fittedLines[2])  // BR
+        ];
+        if (!refined.every(p => p && p.x >= 0 && p.x <= hiW - 1 && p.y >= 0 && p.y <= hiH - 1)) {
+          return hiQuad;
+        }
+        // Ensure refinement didn't jump wildly away from initial quad
+        for (let i = 0; i < 4; i++) {
+          if (Math.hypot(refined[i].x - hiQuad[i].x, refined[i].y - hiQuad[i].y) > 14) {
+            return hiQuad;
+          }
+        }
+        return refined;
+      };
+
+      const estimateGridDimensions = (hiQuad, hiGray, hiW, hiH) => {
+        const [qTL, qTR, qBL, qBR] = hiQuad;
         const avgW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y));
         const avgH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y));
         if (avgW < 24 || avgH < 24) return null;
 
-        // Rectify quad into an orthogonal grayscale patch (up to 480px on longest side)
-        const targetMax = 480;
-        const warpScale = Math.min(targetMax / Math.max(avgW, avgH), 2.0);
+        // Rectify hi-res quad into an orthogonal grayscale patch (up to 1200px on longest side
+        // so dense 150-row charts preserve full native 1px gridline sharpness).
+        const targetMax = 1200;
+        const warpScale = Math.min(targetMax / Math.max(avgW, avgH), 1.5);
         const warpW = Math.max(48, Math.round(avgW * warpScale));
         const warpH = Math.max(48, Math.round(avgH * warpScale));
         const rect = new Float32Array(warpW * warpH);
-
-        const sampleGrayBilinear = (fx, fy) => {
-          const x0 = Math.max(0, Math.min(width - 1, Math.floor(fx)));
-          const y0 = Math.max(0, Math.min(height - 1, Math.floor(fy)));
-          const x1 = Math.min(width - 1, x0 + 1);
-          const y1 = Math.min(height - 1, y0 + 1);
-          const tx = Math.max(0, Math.min(1, fx - x0));
-          const ty = Math.max(0, Math.min(1, fy - y0));
-          const v00 = gray[y0 * width + x0];
-          const v10 = gray[y0 * width + x1];
-          const v01 = gray[y1 * width + x0];
-          const v11 = gray[y1 * width + x1];
-          return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
-        };
 
         for (let y = 0; y < warpH; y++) {
           const v = (y + 0.5) / warpH;
@@ -1702,11 +1848,71 @@ document.addEventListener('DOMContentLoaded', () => {
           const rowOff = y * warpW;
           for (let x = 0; x < warpW; x++) {
             const u = (x + 0.5) / warpW;
-            rect[rowOff + x] = sampleGrayBilinear(lx * (1 - u) + rx * u, ly * (1 - u) + ry * u);
+            rect[rowOff + x] = sampleHiBilinear(hiGray, hiW, hiH, lx * (1 - u) + rx * u, ly * (1 - u) + ry * u);
           }
         }
 
-        // Build 1D gradient profiles (for gridlines) & local-contrast mark profiles (for holes/dots)
+        const invert = Boolean(chkInvert && chkInvert.checked);
+
+        // 1. 70th-percentile gridline darkness profile: printed gridlines run continuously across
+        // the entire chart (so their 70th percentile stays dark), while sparse stitches/letters/X's
+        // leave >=30% of each column/row empty (so cell interiors stay bright).
+        const lineX = new Float64Array(warpW);
+        const lineY = new Float64Array(warpH);
+        const sliceN = 48;
+        const sliceBuf = new Float64Array(sliceN);
+        const pIdx = Math.floor(sliceN * (invert ? 0.30 : 0.70));
+
+        const yStart = Math.max(2, Math.floor(warpH * 0.03));
+        const ySpan = Math.max(1, warpH - 2 * yStart - 1);
+        for (let x = 0; x < warpW; x++) {
+          for (let s = 0; s < sliceN; s++) {
+            const y = yStart + Math.floor((s * ySpan) / (sliceN - 1));
+            sliceBuf[s] = rect[y * warpW + x];
+          }
+          sliceBuf.sort();
+          lineX[x] = invert ? sliceBuf[pIdx] : (255 - sliceBuf[pIdx]);
+        }
+
+        const xStart = Math.max(2, Math.floor(warpW * 0.03));
+        const xSpan = Math.max(1, warpW - 2 * xStart - 1);
+        for (let y = 0; y < warpH; y++) {
+          const rowOff = y * warpW;
+          for (let s = 0; s < sliceN; s++) {
+            const x = xStart + Math.floor((s * xSpan) / (sliceN - 1));
+            sliceBuf[s] = rect[rowOff + x];
+          }
+          sliceBuf.sort();
+          lineY[y] = invert ? sliceBuf[pIdx] : (255 - sliceBuf[pIdx]);
+        }
+
+        // Remove slow illumination/shadow gradients via local high-pass baseline, then apply
+        // soft log compression so thick 10-cell major gridlines don't drown out thin minor lines.
+        const compressLineProfile = (arr) => {
+          const n = arr.length;
+          const r = Math.max(4, Math.min(16, Math.floor(n / 12)));
+          const pref = new Float64Array(n + 1);
+          for (let i = 0; i < n; i++) pref[i + 1] = pref[i] + arr[i];
+          const high = new Float64Array(n);
+          for (let i = 0; i < n; i++) {
+            const a = Math.max(0, i - r);
+            const b = Math.min(n, i + r + 1);
+            high[i] = Math.max(0, arr[i] - (pref[b] - pref[a]) / (b - a));
+          }
+          const sorted = Array.from(high).sort((a, b) => a - b);
+          const p95 = sorted[Math.floor(sorted.length * 0.95)] || 0;
+          if (p95 < 10) return null; // Flat or smooth shadow ramp — no printed gridlines present
+          const scale = Math.max(10, p95 * 0.25);
+          const out = new Float64Array(n);
+          for (let i = 0; i < n; i++) {
+            out[i] = Math.log1p(high[i] / scale);
+          }
+          return out;
+        };
+        const lineXComp = compressLineProfile(lineX);
+        const lineYComp = compressLineProfile(lineY);
+
+        // 2. 1D gradient profiles (for faint gridlines) & local-contrast mark profiles (for holes/dots)
         const gradX = new Float64Array(warpW);
         const gradY = new Float64Array(warpH);
         const yPad = Math.max(2, Math.floor(warpH * 0.04));
@@ -1740,8 +1946,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
         const markX = new Float64Array(warpW);
         const markY = new Float64Array(warpH);
-        const locWin = Math.max(5, Math.min(18, Math.round(Math.min(warpW, warpH) * 0.05)));
-        const invert = Boolean(chkInvert && chkInvert.checked);
+        const locWin = Math.max(5, Math.min(32, Math.round(Math.min(warpW, warpH) * 0.05)));
 
         for (let y = 1; y < warpH - 1; y++) {
           const y0 = Math.max(0, y - locWin);
@@ -1777,16 +1982,17 @@ document.addEventListener('DOMContentLoaded', () => {
         const markYComp = compressProfile(markY);
 
         // Estimate fundamental period & cell count on a 1D periodic signal via detrended ACF + harmonic comb
-        const estimateAxis = (sig, minCells, maxCells) => {
+        const estimateAxis = (sig, minCells, maxCells, minLagFloor, subMinLagFloor) => {
+          if (!sig) return null;
           const L = sig.length;
           if (L < 32) return null;
 
           // Trim 2px at each end to avoid border edge artifacts
-          const trim = Math.min(3, Math.floor(L * 0.02));
+          const trim = Math.min(3, Math.floor(L * 0.015));
           const n = L - trim * 2;
           if (n < 24) return null;
 
-          // Detrend using moving average window (~L/5) so large motifs/shadows don't skew ACF
+          // Detrend using moving average window so large motifs/shadows don't skew ACF
           const winR = Math.max(6, Math.floor(n / 10));
           const prefix = new Float64Array(n + 1);
           for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + sig[i + trim];
@@ -1808,7 +2014,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           if (energy < 1e-6) return null;
 
-          const minLag = Math.max(4, Math.floor(L / maxCells));
+          const minLag = Math.max(minLagFloor, Math.floor(L / maxCells));
           const maxLag = Math.min(Math.floor(L / minCells), Math.floor(n * 0.48));
           if (maxLag <= minLag + 2) return null;
 
@@ -1847,7 +2053,6 @@ document.addEventListener('DOMContentLoaded', () => {
               for (let k = 1; k <= 4; k++) {
                 const hLag = lag * k;
                 if (hLag > maxLag) break;
-                // Take max within +-1 around k*lag to tolerate slight rounding
                 let hVal = acf[hLag];
                 if (hLag - 1 >= minLag && acf[hLag - 1] > hVal) hVal = acf[hLag - 1];
                 if (hLag + 1 <= maxLag && acf[hLag + 1] > hVal) hVal = acf[hLag + 1];
@@ -1869,7 +2074,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
 
           // Iterative sub-harmonic disambiguation: prefer true single-cell period P over
-          // repeating motif periods (2P, 3P, 4P, 5P, 6P, 8P, 10P, 12P — common in Fair Isle & cross-stitch!)
+          // repeating motif periods (2P..12P, including 10-cell major gridlines & Fair Isle repeats)
           let chosen = best;
           let reduced = true;
           for (let step = 0; step < 4 && reduced; step++) {
@@ -1883,7 +2088,7 @@ document.addEventListener('DOMContentLoaded', () => {
                   if (!subBest || c.combScore > subBest.combScore) subBest = c;
                 }
               }
-              if (subBest && subBest.lag >= 5 && subBest.acfVal >= 0.28 && subBest.combScore >= chosen.combScore * 0.45) {
+              if (subBest && subBest.lag >= subMinLagFloor && subBest.acfVal >= 0.28 && subBest.combScore >= chosen.combScore * 0.45) {
                 chosen = subBest;
                 reduced = true;
                 break;
@@ -1896,7 +2101,7 @@ document.addEventListener('DOMContentLoaded', () => {
             const baseP = refinePeak(startLag);
             let pSum = baseP;
             let pWeight = 1.0;
-            for (let k = 2; k <= 6; k++) {
+            for (let k = 2; k <= 8; k++) {
               const expected = Math.round(baseP * k);
               if (expected >= maxLag) break;
               let localMaxLag = expected;
@@ -1922,64 +2127,72 @@ document.addEventListener('DOMContentLoaded', () => {
           return refineFromLag(chosen.lag, chosen.combScore);
         };
 
-        const pickBestAxis = (gradRes, markRes, preferGrid) => {
+        const pickBestAxis = (lineRes, gradRes, markRes, preferGrid) => {
           const minConf = 0.24;
+          const lOk = lineRes && lineRes.confidence >= minConf;
           const gOk = gradRes && gradRes.confidence >= minConf;
           const mOk = markRes && markRes.confidence >= minConf;
+
+          // Unmistakable printed gridlines spanning the entire chart take priority in all modes
+          if (lOk && lineRes.confidence >= 0.40) return lineRes;
+
           if (preferGrid) {
+            if (lOk && (!gOk || lineRes.confidence >= gradRes.confidence * 0.85)) return lineRes;
             if (gOk && (!mOk || gradRes.confidence >= markRes.confidence * 0.8)) return gradRes;
             return mOk ? markRes : null;
           } else {
             if (mOk && (!gOk || markRes.confidence >= gradRes.confidence * 0.85)) return markRes;
+            if (lOk && (!gOk || lineRes.confidence >= gradRes.confidence)) return lineRes;
             return gOk ? gradRes : null;
           }
         };
 
         const preferGrid = (currentPatternType === 'cross_stitch' || currentPatternType === 'filet');
-        const colGradEst = estimateAxis(gradX, 4, 150);
-        const colMarkEst = estimateAxis(markXComp, 4, 150);
-        const rowGradEst = estimateAxis(gradY, 4, 250);
-        const rowMarkEst = estimateAxis(markYComp, 4, 250);
+        const colLineEst = estimateAxis(lineXComp, 4, 220, 3, 3);
+        const colGradEst = estimateAxis(gradX, 4, 200, 4, 5);
+        const colMarkEst = estimateAxis(markXComp, 4, 200, 4, 5);
+        const rowLineEst = estimateAxis(lineYComp, 4, 450, 3, 3);
+        const rowGradEst = estimateAxis(gradY, 4, 400, 4, 5);
+        const rowMarkEst = estimateAxis(markYComp, 4, 400, 4, 5);
 
-        let colEst = pickBestAxis(colGradEst, colMarkEst, preferGrid);
-        let rowEst = pickBestAxis(rowGradEst, rowMarkEst, preferGrid);
+        let colEst = pickBestAxis(colLineEst, colGradEst, colMarkEst, preferGrid);
+        let rowEst = pickBestAxis(rowLineEst, rowGradEst, rowMarkEst, preferGrid);
 
         // Cross-axis cell aspect ratio sanity check: real grid cells are roughly 0.6x..2.0x square.
-        // Prefer reconciling a larger-pitch axis DOWN toward a valid smaller-pitch axis (>= 5.5px)
-        // when the larger axis has a real peak there (handles motif repeats like 8-row Fair Isle),
-        // otherwise reconcile the smaller axis UP (handles half-cell edge ripples).
-        const findNearCandidate = (primaryEst, altEst, refPitch, minAcf) => {
-          const searchEst = (est) => {
-            if (!est || !est.candidates) return null;
+        const findNearCandidate = (ests, refPitch, minAcf) => {
+          for (const est of ests) {
+            if (!est || !est.candidates) continue;
             let bestNear = null;
             for (const c of est.candidates) {
               if (c.lag >= refPitch * 0.6 && c.lag <= refPitch * 1.75 && c.acfVal >= minAcf) {
                 if (!bestNear || c.combScore > bestNear.combScore) bestNear = c;
               }
             }
-            return bestNear ? est.refineFromLag(bestNear.lag, bestNear.combScore) : null;
-          };
-          return searchEst(primaryEst) || searchEst(altEst);
+            if (bestNear) {
+              const refined = est.refineFromLag(bestNear.lag, bestNear.combScore);
+              if (refined) return refined;
+            }
+          }
+          return null;
         };
 
         if (colEst && rowEst) {
           const ratio = rowEst.pitch / colEst.pitch;
+          const minReasonablePitch = (colEst === colLineEst || rowEst === rowLineEst) ? 3.2 : 5.5;
           if (ratio > 2.1) {
-            // Row pitch is much larger than col pitch: check if row locked onto a motif multiple
-            const rowDown = colEst.pitch >= 5.5 ? findNearCandidate(rowEst, preferGrid ? rowMarkEst : rowGradEst, colEst.pitch, 0.24) : null;
+            const rowDown = colEst.pitch >= minReasonablePitch ? findNearCandidate([rowEst, rowLineEst, rowGradEst, rowMarkEst], colEst.pitch, 0.24) : null;
             if (rowDown) {
               rowEst = rowDown;
             } else {
-              const colUp = findNearCandidate(colEst, preferGrid ? colMarkEst : colGradEst, rowEst.pitch, 0.20);
+              const colUp = findNearCandidate([colEst, colLineEst, colGradEst, colMarkEst], rowEst.pitch, 0.20);
               if (colUp) colEst = colUp;
             }
           } else if (ratio < 0.48) {
-            // Col pitch is much larger than row pitch: check if col locked onto a motif multiple
-            const colDown = rowEst.pitch >= 5.5 ? findNearCandidate(colEst, preferGrid ? colMarkEst : colGradEst, rowEst.pitch, 0.24) : null;
+            const colDown = rowEst.pitch >= minReasonablePitch ? findNearCandidate([colEst, colLineEst, colGradEst, colMarkEst], rowEst.pitch, 0.24) : null;
             if (colDown) {
               colEst = colDown;
             } else {
-              const rowUp = findNearCandidate(rowEst, preferGrid ? rowMarkEst : rowGradEst, colEst.pitch, 0.20);
+              const rowUp = findNearCandidate([rowEst, rowLineEst, rowGradEst, rowMarkEst], colEst.pitch, 0.20);
               if (rowUp) rowEst = rowUp;
             }
           }
@@ -2027,20 +2240,31 @@ document.addEventListener('DOMContentLoaded', () => {
       const h = canvasDigiSource.height;
 
       if (detected) {
+        // Project detected quad to high-res image, snap printed chart borders sub-pixel accurately,
+        // and estimate grid columns & rows without downsampling away fine gridlines.
+        const { hiGray, hiW, hiH } = buildHiResGray();
+        let hiQuad = detected.map(p => ({
+          x: (p.x / width) * hiW,
+          y: (p.y / height) * hiH
+        }));
+        hiQuad = refineBorderQuadOnHiRes(hiQuad, hiGray, hiW, hiH);
+
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         digiHandles = [
-          { x: clamp((detected[0].x / width) * w, w), y: clamp((detected[0].y / height) * h, h), label: 'TL' },
-          { x: clamp((detected[1].x / width) * w, w), y: clamp((detected[1].y / height) * h, h), label: 'TR' },
-          { x: clamp((detected[2].x / width) * w, w), y: clamp((detected[2].y / height) * h, h), label: 'BL' },
-          { x: clamp((detected[3].x / width) * w, w), y: clamp((detected[3].y / height) * h, h), label: 'BR' }
+          { x: clamp((hiQuad[0].x / hiW) * w, w), y: clamp((hiQuad[0].y / hiH) * h, h), label: 'TL' },
+          { x: clamp((hiQuad[1].x / hiW) * w, w), y: clamp((hiQuad[1].y / hiH) * h, h), label: 'TR' },
+          { x: clamp((hiQuad[2].x / hiW) * w, w), y: clamp((hiQuad[2].y / hiH) * h, h), label: 'BL' },
+          { x: clamp((hiQuad[3].x / hiW) * w, w), y: clamp((hiQuad[3].y / hiH) * h, h), label: 'BR' }
         ];
 
-        // Estimate and pre-fill editable Columns & Rows inside the detected quad
-        const guessedGrid = estimateGridDimensions(detected);
+        // Estimate and pre-fill editable Columns & Rows inside the refined quad
+        const guessedGrid = estimateGridDimensions(hiQuad, hiGray, hiW, hiH);
         let gridNote = '';
         if (guessedGrid) {
-          if (guessedGrid.cols && digiColsInput) digiColsInput.value = guessedGrid.cols;
-          if (guessedGrid.rows && digiRowsInput) digiRowsInput.value = guessedGrid.rows;
+          const maxColsAttr = parseInt(digiColsInput && digiColsInput.max) || 200;
+          const maxRowsAttr = parseInt(digiRowsInput && digiRowsInput.max) || 500;
+          if (guessedGrid.cols && digiColsInput) digiColsInput.value = Math.min(maxColsAttr, guessedGrid.cols);
+          if (guessedGrid.rows && digiRowsInput) digiRowsInput.value = Math.min(maxRowsAttr, guessedGrid.rows);
           updateDimensionReadouts();
           if (guessedGrid.cols || guessedGrid.rows) {
             gridNote = ` · ${digiColsInput.value}×${digiRowsInput.value}`;
