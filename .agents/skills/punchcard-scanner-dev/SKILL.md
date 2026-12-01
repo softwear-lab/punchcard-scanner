@@ -1,0 +1,58 @@
+---
+name: punchcard-scanner-dev
+description: Architecture, computer-vision auto-detect pipeline, UI design-system conventions, and Playwright test workflow for softwear-lab/punchcard-scanner. Use when modifying corner detection, grid dimension estimation, digitization sampling, styling, or hub embedding in this repository.
+---
+
+# Punchcard Scanner Development Guide
+
+## Core Constraints
+
+- **Zero-build static site**: Pure HTML/CSS/vanilla JS hosted on GitHub Pages (`index.html`, `tokens.css`, `styles.css`, `app.js`). Never introduce npm bundlers, frameworks, or external CV libraries (no OpenCV.js).
+- **Cache busting**: Whenever you edit `app.js` or `styles.css`, bump the query string in `index.html` (e.g., `app.js?v=22` -> `app.js?v=23`).
+- **Design system**: Follow the shared Softwear Lab **Refined Neo-CLI** tokens in `tokens.css` (`--sl-*` variables, `VT323` display headings, `JetBrains Mono` controls, inline monochrome SVGs — no emojis in UI chrome).
+- **Default theme**: Preserve `prefers-color-scheme` auto-detection when no `localStorage` preference is saved.
+- **Hub embedding (`?embed=1`)**: Keep `[data-embed="true"]` layout rules intact and preserve bidirectional `postMessage({ type: 'theme-change', theme })` sync with `softwear-lab.github.io`.
+- **User control over Grid Size**: Auto-detect pre-fills `#digi-cols` and `#digi-rows` on upload or Auto-Detect click, but both inputs must remain editable afterward and must never be overwritten during manual tuning.
+
+## Computer-Vision Pipeline (`detectCorners()` in `app.js`)
+
+1. **Coarse corner detection** (`maxDimension = 480`, grayscale + 3x3 Gaussian blur):
+   - `detectCardQuad()`: Border background estimation -> exterior-border flood-fill (`isOuterBg`, critical so interior punched holes never pollute outer edge fitting) -> largest foreground component -> Andrew's monotone chain convex hull -> 4-vertex maximum-area inscribed quad -> Huber IRLS line fitting on 4 sides.
+   - `detectGridFrame()`: Sobel X/Y projections -> periodic peak clustering -> perimeter strip IRLS refinement.
+   - `detectAdaptiveMarksQuad()`: Integral-image local contrast fallback for tight crops or uneven lighting.
+   - Priority order: `cross_stitch`/`filet` try Grid Frame -> Chart Contour -> Pattern Bounds; `punchcard` tries Card Contour -> Grid Frame -> Hole Cluster.
+2. **Hi-res border snapping (`refineBorderQuadOnHiRes`)**:
+   - Maps the coarse quad onto `hiGray` (native `digiImage`, capped at `1600px`).
+   - Checks all 4 sides for a crisp dark (or inverted light) frame stroke contrasting on **both** exterior and interior sides (this prevents shifting light punchcards sitting on dark desks). If all 4 sides match, fits sub-pixel Huber IRLS lines to snap corners accurately for dense 4–5px/cell charts.
+3. **Hi-res grid dimension estimation (`estimateGridDimensions`)**:
+   - Rectifies the refined hi-res quad up to `targetMax = 1200` on the longest side (critical: downsampling to `480px` destroys 1px gridlines on dense 89×149 charts!).
+   - Builds three 1D periodic profiles per axis:
+     - `lineX` / `lineY`: 70th-percentile darkness across 48 orthogonal slices, high-pass filtered with a local moving average (rejects smooth shadow ramps on unlined punchcards!) and `log1p`-compressed (prevents 10-cell major gridlines from drowning out 1-cell minor lines). Searches down to `minLag = 3`.
+     - `gradX` / `gradY`: Mean horizontal/vertical gradient magnitude (`minLag = 4`).
+     - `markXComp` / `markYComp`: Integral-image local contrast profile with `log1p` compression (prevents multi-row Fair Isle repeating motifs from drowning out single-row pitch; `minLag = 4`).
+   - Runs detrended normalized autocorrelation (ACF), harmonic comb scoring (`k=1..4`), iterative sub-harmonic disambiguation (`div ∈ [2,3,4,5,6,8,10,12]`), multi-harmonic sub-pixel refinement (`k=2..8`), and cross-axis pitch reconciliation (reconciles larger-pitch motif multiples DOWN toward valid smaller-pitch axes, and half-cell ripples UP).
+   - Unmistakable printed gridlines (`line` confidence >= `0.40`) take priority in all pattern modes; low-confidence or blank cards return `null` and leave `#digi-cols`/`#digi-rows` unchanged.
+
+## Digitization Sampling (`digitize()` in `app.js`)
+
+- Samples from native full-resolution `digiImage` via bilinear UV mapping.
+- Fine-cell guards compute `minCellPx`:
+  - `punchcard`: caps effective disk radius to `Math.min(radius, Math.max(1, Math.floor(minCellPx * 0.35)))`.
+  - `cross_stitch`: guards non-zero inset margin to `Math.min(0.32, Math.max(margin, 1.35 / minCellPx))` so ~5px cells avoid sampling 1px printed gridlines.
+
+## Verification Checklist
+
+Always run both checks before committing:
+
+```bash
+node --check app.js
+python3 tests/test_scanner.py
+```
+
+To test a specific local chart image without committing it to the repo:
+
+```bash
+python3 tests/test_scanner.py --image /path/to/chart.jpg --mode cross_stitch --expect 89x149
+```
+
+Never commit copyrighted third-party book scans or large binary fixtures to the repository; add synthetic Pillow generators to `tests/test_scanner.py` instead.

@@ -1,81 +1,97 @@
-# 📸 Punchcard Scanner
+# Punchcard Scanner
 
-A lightweight, premium web-based tool designed to digitize physical knitting punchcards and craft charts from photos. It transforms skewed, low-resolution photographs of physical charts into clean, 1-to-1 pixel binary images (1-bit black & white PNGs) ready for use with AYAB (All Yarns Are Beautiful), computer-aided knitting machines, and digital craft workflows.
+A zero-build, client-side web tool for digitizing physical knitting punchcards, cross-stitch charts, and crochet filet patterns from photos or scans into exact 1-to-1 pixel binary PNGs (1-bit black & white) ready for AYAB (All Yarns Are Beautiful), electronic knitting machines, and digital craft workflows.
+
+Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works standalone or embedded (`?embed=1`) with automatic theme synchronization.
 
 ---
 
-## ✨ Features
+## Features
 
-- **Drag & Drop Upload**: Seamlessly drop any photo of a punchcard or chart to begin calibration.
-- **Multiple Pattern Types**:
-  - 🕳️ **Punchcard**: Designed for physical punchcards with circular punched holes. Uses central radial sampling with an adjustable neighborhood radius.
-  - ❌ **Cross Stitch Embroidery**: Designed for charts where stitches are marked by crosses (`X`), plusses (`+`), slashes, or symbols inside grid squares. Uses border-margin insetting to ignore printed chart dividing lines, multi-sample stroke coverage detection, and diagonal cross alignment.
-  - ⬛ **Crochet Filet**: Designed for mesh charts where filled blocks are solid/shaded squares and open blocks are empty mesh. Evaluates overall square area fill coverage with margin insetting.
-- **Auto & Manual Corner Calibration**: Automatically detects boundary corners of the physical card or chart on upload using a custom ray-scanning algorithm. Draggable anchor pins (Top-Left, Top-Right, Bottom-Left, Bottom-Right) allow manual fine-tuning for perspective correction.
-- **Dynamic Grid Settings**: Adjust Columns (stitches) and Rows (height) to match standard knitting card sizes (e.g., 24 columns for standard Brother punchcards) or custom embroidery/crochet charts.
+- **Drag & Drop Upload**: Drop any photo or scan of a punchcard or chart to calibrate automatically.
+- **Three Pattern Types**:
+  - **Punchcard**: Circular punched holes in a grid using central radial sampling with adjustable neighborhood radius.
+  - **Cross Stitch**: Crosses (`X`), plusses (`+`), dots, or symbols inside grid squares, using border-margin insetting to ignore printed chart dividing lines and multi-sample stroke/diagonal detection.
+  - **Crochet Filet**: Solid filled squares vs. empty mesh evaluated by square area fill coverage.
+- **Multi-Strategy Auto-Detect & Grid Guessing**:
+  - Automatically detects card/chart boundaries across textured tables, perspective tilt, shadows, and white-page book scans using a pure-JS computer-vision pipeline (exterior flood-fill card contour + Huber IRLS line fitting, Sobel grid-frame detector, adaptive local-contrast fallback, and high-res sub-pixel border snapping).
+  - Automatically estimates and pre-fills **Columns** and **Rows** (handling repeating Fair Isle motifs, thick 10-cell major gridlines, rectangular stitch gauges, and dense ~5 px/cell charts), while leaving both inputs freely editable afterward.
+  - Draggable perspective handles (`TL`, `TR`, `BL`, `BR`) allow manual corner fine-tuning at any time.
 - **Adaptive Image Tuning**:
-  - **Scan Threshold**: Real-time slider to control binary brightness cutoff.
-  - **Sampling Width** (Punchcard): Adjust the circular pixel radius sampled at hole centers.
-  - **Mark Sensitivity** (Cross Stitch): Minimum stroke coverage inside the cell required to detect a stitch.
-  - **Fill Coverage** (Crochet Filet): Minimum square fill density required to classify as a solid mesh block.
-  - **Border Inset Margin** (Cross Stitch & Filet): Insets sampling from cell borders to prevent chart dividing lines from triggering false stitches.
-  - **Invert Polarity**: Reverses binary mapping for light-on-dark patterns (e.g., backlit holes, negative charts, or white-on-dark filet patterns).
-- **Manual Pixel Editing**: Interactive draw/erase canvas. Click a cell to toggle it, or drag across the grid to paint/erase multiple cells based on the first clicked cell.
-- **Safety State Locking**: Entering Edit Mode automatically locks all calibration inputs (pattern type, columns, rows, tuning sliders, inversion) and disables corner handle dragging to safeguard your manual corrections.
-- **Reset to Scan**: A dedicated button unlocks calibration parameters and restores the original digitized scan from the photo coordinates.
-- **Pure Client-Side Processing**: Fast processing done entirely in the browser using HTML5 Canvas—no servers or databases needed.
-- **1-Bit PNG Export**: One-click download of a precise, downscaled PNG containing exactly one pixel per cell (e.g., a 24x60 image file).
+  - **Scan / Ink Darkness Threshold**, **Sampling Width** (Punchcard), **Mark Sensitivity** (Cross Stitch), **Fill Coverage** (Crochet Filet), **Border Inset Margin** (Cross Stitch & Filet), and **Invert Polarity** for light-on-dark or backlit cards.
+- **Interactive Workspace & Edit Mode**:
+  - **Split / Source / Preview** view switcher with independent canvas zoom controls.
+  - Click or drag directly on the digitized preview to paint/erase individual stitches.
+  - **Undo / Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), calibration input locking while editing to protect manual touch-ups, and **Reset to Scan**.
+- **1-Bit PNG Export**: One-click download of a crisp 1-pixel-per-cell PNG (e.g., `24×60` or `89×149`), processed 100% locally in the browser via HTML5 Canvas.
 
 ---
 
-## 🛠️ How It Works
+## How It Works
 
-1. **Ray-Scanning Corner Detection**:
-   When an image is imported or the "Auto-Detect" button is clicked, the application downsamples the photo to perform fast analysis. It samples baseline background colors from the extreme corners, then scans inwards along diagonal rays. When the luminance difference between scanned pixels and the baseline exceeds a threshold (confirmed by neighboring pixels), it identifies the card/chart boundary and maps the four outer corners.
-2. **Bilinear Interpolation**:
-   When you position the corner pins, the application maps the four corners of a regular grid `(0,0)` to `(W,H)` onto the arbitrary quadrilateral in the photo coordinates. For each cell in the target grid, it performs a bilinear mapping to find the exact source pixel coordinate in the high-resolution photo.
-3. **Pattern-Specific Digitization Algorithms**:
-   - **Punchcard**: Evaluates pixels in a circular disk around the cell center, averaging RGB luminance and comparing against the threshold.
-   - **Cross Stitch**: Insets sampling from the cell borders by the user-specified margin (default 18%) to avoid printed gridlines. Evaluates a 7x7 sample matrix inside the cell for stroke density, diagonal cross energy (`X`), and plus energy (`+`). Flags the cell if stroke ratio meets sensitivity or diagonal/cross alignment is detected.
-   - **Crochet Filet**: Insets sampling from cell borders and samples a 7x7 matrix across the square to measure fill ratio. Flags the cell as solid if fill coverage meets the threshold (default 40%), filtering out paper creases, light smudges, or pencil marks.
-   - **Polarity Inversion**: When enabled, inverts the luminance comparator so that bright marks are digitized as active pixels.
-4. **Manual Edit Mode & Safety Locking**:
-   Clicking or dragging on the digitized preview canvas switches the app into an edited state. To protect the user's manual adjustments, any code recalculations via `digitize()` are bypassed, and inputs in the sidebar and corner-handle dragging are disabled. Clicking "Reset to Scan" sets the edited state back to false, unlocks the controls, and re-triggers standard digitizing of the original photo.
-
----
-
-## 💡 Tips for Best Calibration & Scan Results
-
-### 1. Auto-Corner Detection Optimization
-- **Contrast**: Place the light-colored paper punchcard or chart on a dark table, floor, or surface. The algorithm detects the boundary using luminance gradients.
-- **Lighting**: Ensure diffuse, even lighting. Heavy directional shadows or bright glares across the corners can lead to false edge triggers.
-- **Framing**: Keep all four corners of the card or chart fully visible inside the bounds of the photo. Do not crop out the margins.
-
-### 2. Pattern-Specific Tips
-- **Punchcards**: Adjust **Sampling Width** so the sampling disk stays inside the punched holes.
-- **Cross Stitch Charts**: If dividing grid lines on the chart are falsely triggering as stitches, increase **Border Inset Margin**. If faint pencil or printer crosses are missed, lower **Mark Sensitivity** or increase **Threshold**.
-- **Crochet Filet**: Adjust **Fill Coverage** (default 40%) to ensure open mesh squares remain empty and filled mesh squares are detected, even with textured or hand-shaded charts.
-- **Backlit / Inverted Material**: Use **Invert Polarity** if your punched card is photographed with light shining through the holes, or if working with dark-mode/negative charts.
+1. **Multi-Strategy Corner Detection (`detectCorners`)**:
+   - **Card / Chart Contour**: Estimates background color from image borders, runs exterior flood-fill so interior punched holes do not interfere with outer edges, extracts the largest foreground component, computes its convex hull and maximum-area inscribed quadrilateral, and refines all four edges with Huber IRLS line fitting.
+   - **Grid Frame Detector**: Uses Sobel horizontal/vertical gradient projections to locate periodic gridlines and fits perimeter strip lines.
+   - **Adaptive Bounds Fallback**: Uses an integral-image local contrast map for tightly cropped or unevenly lit photos.
+   - **High-Res Border Snapping**: Projects the quad onto high-resolution image data (up to 1600 px) and snaps printed dark/light chart borders to sub-pixel center accuracy.
+2. **Grid Dimension Estimation (`estimateGridDimensions`)**:
+   - Bilinearly rectifies the refined quad at high resolution (up to 1200 px on the longest side) so fine 1 px gridlines are preserved.
+   - Computes 70th-percentile high-pass gridline profiles (isolating continuous gridlines from sparse letters/stitches and rejecting smooth shadows), gradient profiles, and `log1p`-compressed local-contrast mark profiles.
+   - Estimates fundamental column and row periods using detrended normalized autocorrelation, harmonic comb scoring, iterative sub-harmonic disambiguation (preventing motif repeats or 10-cell major lines from masking single cells), multi-harmonic sub-pixel refinement, and cross-axis pitch reconciliation.
+3. **Bilinear Sampling & Pattern Digitization (`digitize`)**:
+   - Maps regular grid coordinates `(u, v)` onto the perspective quad in native full-resolution image space, with cell-size-aware sampling guards for dense charts (~5 px/cell).
 
 ---
 
-## 🚀 Running Locally
+## Running Locally
 
-The app uses standard vanilla HTML, CSS, and JS. It requires a local server to read image files securely using the JavaScript `FileReader` API.
-
-You can launch a local server using Python (pre-installed on macOS/Linux):
+The app is pure vanilla HTML, CSS, and JavaScript with no build step. Serve it from any static HTTP server:
 
 ```bash
 python3 -m http.server 8123
 ```
 
-Then, open your browser and navigate to:
-[http://localhost:8123](http://localhost:8123)
+Then open [http://localhost:8123](http://localhost:8123) in your browser.
+
+To preview the embedded Softwear Lab hub layout:
+
+```
+http://localhost:8123/?embed=1
+```
 
 ---
 
-## 📂 Project Structure
+## Automated Tests
 
-- [index.html](file:///Users/anna/GitHub/punchcard-scanner/index.html) - Structural markup, pattern type selector, grid inputs, controls panel, and help modal overlay.
-- [app.js](file:///Users/anna/GitHub/punchcard-scanner/app.js) - Corner calibration, bilinear mapping, pattern-specific sampling algorithms (punchcard, cross stitch, crochet filet), canvas rendering, and export logic.
-- [styles.css](file:///Users/anna/GitHub/punchcard-scanner/styles.css) - Styling, glassmorphic layout, dark mode aesthetic, and modal animations.
+A self-contained Playwright end-to-end regression suite lives in [tests/test_scanner.py](tests/test_scanner.py). It generates synthetic fixtures on the fly (covering tilted shadowed punchcards, repeating 24×60 Fair Isle cards, blank cards, 10-cell major-line cross-stitch grids, shadowed crochet filet charts, and dense 89×149 fine-grid charts) and also verifies manual editing, Edit Mode Undo/Redo, view switching, theme toggling, and `?embed=1` `postMessage` sync.
+
+### Setup
+
+```bash
+pip install pillow playwright
+playwright install chromium
+```
+
+### Run the full test suite
+
+```bash
+node --check app.js
+python3 tests/test_scanner.py
+```
+
+### Test a single local image
+
+```bash
+python3 tests/test_scanner.py --image /path/to/chart.jpg --mode cross_stitch --expect 89x149
+```
+
+---
+
+## Project Structure
+
+- [index.html](index.html) — Application markup, pattern selector, grid & tuning controls, workspace canvases, and Help modal.
+- [app.js](app.js) — Multi-strategy corner detection, hi-res border refinement, grid dimension estimator, bilinear digitizer, Edit Mode undo/redo, PNG export, and theme/embed sync.
+- [tokens.css](tokens.css) — Shared Softwear Lab Refined Neo-CLI design tokens (dark & light themes).
+- [styles.css](styles.css) — Layout, controls, responsive drawer, and embedded mode styles.
+- [tests/test_scanner.py](tests/test_scanner.py) — Self-contained Playwright regression & CV benchmark suite.
+- [.agents/skills/punchcard-scanner-dev/SKILL.md](.agents/skills/punchcard-scanner-dev/SKILL.md) — Developer & AI-agent reference for architecture, CV pitfalls, and testing conventions.

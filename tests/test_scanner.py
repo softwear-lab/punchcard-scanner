@@ -1,0 +1,499 @@
+#!/usr/bin/env python3
+"""
+End-to-end Playwright regression suite for Punchcard Scanner.
+
+Covers:
+  1. Multi-strategy Auto-Detect (card contour, grid frame, hi-res border snap)
+     and automatic grid dimension estimation (Columns x Rows) across 10
+     synthetically generated fixtures:
+       - Tall off-center punchcard on textured dark wood (10x20)
+       - Perspective-tilted punchcard with strong lighting gradient (12x16)
+       - White-page cross-stitch chart with printed header bar (20x20)
+       - Shadowed crochet filet chart (15x15)
+       - Brother 24x60 Fair Isle repeating 8-row diamond punchcard (24x60)
+       - Blank unpunched card (must preserve existing Cols/Rows)
+       - Irregular non-repeating punchcard (18x30)
+       - Cross-stitch chart with thick 10-cell major gridlines (32x24)
+       - Rectangular knit-gauge punchcard (24x40)
+       - Dense fine-grid chart (~5px/cell, 2px frame, slight tilt, footer, 89x149)
+  2. Post-detection manual editing of Columns & Rows
+  3. Edit Mode pixel toggle, Undo / Redo, and Reset to Scan
+  4. View switcher (Split / Source / Preview) & theme toggle
+  5. Embedded hub mode (?embed=1) & postMessage theme sync
+
+Requirements:
+  pip install pillow playwright
+  playwright install chromium
+
+Usage:
+  python3 tests/test_scanner.py
+  python3 tests/test_scanner.py --image /path/to/chart.jpg --mode cross_stitch --expect 89x149
+"""
+
+import argparse
+import http.server
+import math
+import os
+import random
+import socketserver
+import sys
+import tempfile
+import threading
+from pathlib import Path
+from PIL import Image, ImageDraw
+from playwright.sync_api import sync_playwright
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
+# ---------------------------------------------------------------------------
+# Synthetic Test Fixture Generators
+# ---------------------------------------------------------------------------
+
+def make_tall_punchcard(out_dir: str):
+    W, H = 600, 800
+    img = Image.new("RGB", (W, H), (52, 42, 36))
+    px = img.load()
+    for y in range(H):
+        for x in range(W):
+            grain = int(8 * math.sin(y * 0.12 + math.sin(x * 0.03) * 3))
+            px[x, y] = (max(0, 52 + grain), max(0, 42 + grain), max(0, 36 + grain))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 210, 60, 440, 730
+    draw.rectangle([x0, y0, x1, y1], fill=(238, 228, 200))
+    for r in range(20):
+        for c in range(10):
+            if (r + c) % 3 == 0:
+                cx = x0 + (c + 0.5) * (x1 - x0) / 10
+                cy = y0 + (r + 0.5) * (y1 - y0) / 20
+                draw.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=(45, 38, 32))
+    path = os.path.join(out_dir, "case1_tall_punchcard.png")
+    img.save(path)
+    return ("Tall Off-Center Punchcard (10x20)", "punchcard", path, (10, 20))
+
+
+def make_tilted_shadow_card(out_dir: str):
+    W, H = 700, 700
+    img = Image.new("RGB", (W, H), (40, 48, 56))
+    draw = ImageDraw.Draw(img)
+    tl, tr, br, bl = (190, 95), (495, 130), (540, 610), (140, 575)
+    draw.polygon([tl, tr, br, bl], fill=(242, 236, 224))
+    for r in range(16):
+        for c in range(12):
+            if (r * 3 + c) % 4 == 0:
+                u = (c + 0.5) / 12
+                v = (r + 0.5) / 16
+                tx = tl[0] * (1 - u) + tr[0] * u
+                ty = tl[1] * (1 - u) + tr[1] * u
+                bx = bl[0] * (1 - u) + br[0] * u
+                by = bl[1] * (1 - u) + br[1] * u
+                cx = tx * (1 - v) + bx * v
+                cy = ty * (1 - v) + by * v
+                draw.ellipse([cx - 4, cy - 4, cx + 4, cy + 4], fill=(35, 42, 48))
+    px = img.load()
+    for y in range(H):
+        for x in range(W):
+            shade = 0.72 + 0.28 * (x / W)
+            r, g, b = px[x, y]
+            px[x, y] = (int(r * shade), int(g * shade), int(b * shade))
+    path = os.path.join(out_dir, "case2_tilted_shadow.png")
+    img.save(path)
+    return ("Tilted Shadowed Card (12x16)", "punchcard", path, (12, 16))
+
+
+def make_cross_stitch_grid(out_dir: str):
+    W, H = 640, 640
+    img = Image.new("RGB", (W, H), (248, 248, 246))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([80, 24, 340, 42], fill=(40, 40, 40))  # header bar outside grid
+    x0, y0, x1, y1 = 90, 110, 550, 570
+    cols, rows = 20, 20
+    for c in range(cols + 1):
+        x = x0 + round(c * (x1 - x0) / cols)
+        draw.line([(x, y0), (x, y1)], fill=(30, 30, 30), width=2 if c % 5 == 0 else 1)
+    for r in range(rows + 1):
+        y = y0 + round(r * (y1 - y0) / rows)
+        draw.line([(x0, y), (x1, y)], fill=(30, 30, 30), width=2 if r % 5 == 0 else 1)
+    for r in range(rows):
+        for c in range(cols):
+            if (r - 10) ** 2 + (c - 10) ** 2 < 45:
+                cx0 = x0 + c * (x1 - x0) / cols + 4
+                cy0 = y0 + r * (y1 - y0) / rows + 4
+                cx1 = x0 + (c + 1) * (x1 - x0) / cols - 4
+                cy1 = y0 + (r + 1) * (y1 - y0) / rows - 4
+                draw.line([(cx0, cy0), (cx1, cy1)], fill=(20, 20, 20), width=2)
+                draw.line([(cx1, cy0), (cx0, cy1)], fill=(20, 20, 20), width=2)
+    path = os.path.join(out_dir, "case3_cross_stitch.png")
+    img.save(path)
+    return ("Cross Stitch Grid (20x20)", "cross_stitch", path, (20, 20))
+
+
+def make_filet_shadow_grid(out_dir: str):
+    W, H = 600, 600
+    img = Image.new("RGB", (W, H), (242, 240, 232))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 75, 85, 525, 535
+    cols, rows = 15, 15
+    for r in range(rows):
+        for c in range(cols):
+            if (r + c) % 2 == 0 and 2 <= r <= 12 and 2 <= c <= 12:
+                cx0 = x0 + round(c * (x1 - x0) / cols)
+                cy0 = y0 + round(r * (y1 - y0) / rows)
+                cx1 = x0 + round((c + 1) * (x1 - x0) / cols)
+                cy1 = y0 + round((r + 1) * (y1 - y0) / rows)
+                draw.rectangle([cx0, cy0, cx1, cy1], fill=(25, 25, 25))
+    for c in range(cols + 1):
+        x = x0 + round(c * (x1 - x0) / cols)
+        draw.line([(x, y0), (x, y1)], fill=(60, 60, 60), width=1)
+    for r in range(rows + 1):
+        y = y0 + round(r * (y1 - y0) / rows)
+        draw.line([(x0, y), (x1, y)], fill=(60, 60, 60), width=1)
+    px = img.load()
+    for y in range(H):
+        for x in range(W):
+            shade = 0.78 + 0.22 * (1 - (x + y) / (W + H))
+            r, g, b = px[x, y]
+            px[x, y] = (int(r * shade), int(g * shade), int(b * shade))
+    path = os.path.join(out_dir, "case4_filet_shadow.png")
+    img.save(path)
+    return ("Crochet Filet Grid (15x15)", "filet", path, (15, 15))
+
+
+def make_brother_24x60(out_dir: str):
+    W, H = 600, 1000
+    img = Image.new("RGB", (W, H), (32, 36, 44))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 156, 80, 444, 800
+    draw.rectangle([x0, y0, x1, y1], fill=(240, 232, 210))
+    cols, rows = 24, 60
+    for r in range(rows):
+        for c in range(cols):
+            if (abs((c % 8) - 4) + abs((r % 8) - 4)) in (2, 3):
+                cx = x0 + (c + 0.5) * (x1 - x0) / cols
+                cy = y0 + (r + 0.5) * (y1 - y0) / rows
+                draw.ellipse([cx - 3, cy - 3, cx + 3, cy + 3], fill=(30, 34, 42))
+    path = os.path.join(out_dir, "case5_brother_24x60.png")
+    img.save(path)
+    return ("Brother 24x60 Fair Isle", "punchcard", path, (24, 60))
+
+
+def make_blank_card(out_dir: str):
+    W, H = 500, 600
+    img = Image.new("RGB", (W, H), (35, 38, 46))
+    draw = ImageDraw.Draw(img)
+    draw.rectangle([100, 80, 400, 520], fill=(238, 232, 218))
+    path = os.path.join(out_dir, "case6_blank_card.png")
+    img.save(path)
+    return ("Blank Unpunched Card (keep 99x99)", "punchcard", path, (99, 99))
+
+
+def make_irregular_punchcard(out_dir: str):
+    random.seed(42)
+    W, H = 600, 820
+    img = Image.new("RGB", (W, H), (45, 42, 38))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 120, 80, 480, 740
+    draw.rectangle([x0, y0, x1, y1], fill=(242, 236, 224))
+    cols, rows = 18, 30
+    for r in range(rows):
+        for c in range(cols):
+            if ((r * 7 + c * 13 + (r ^ c) * 3) % 11) in (0, 2, 5):
+                cx = x0 + (c + 0.5) * (x1 - x0) / cols
+                cy = y0 + (r + 0.5) * (y1 - y0) / rows
+                draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=(34, 32, 30))
+    path = os.path.join(out_dir, "case7_sparse_18x30.png")
+    img.save(path)
+    return ("Irregular Punchcard (18x30)", "punchcard", path, (18, 30))
+
+
+def make_major10_cross_stitch(out_dir: str):
+    W, H = 760, 620
+    img = Image.new("RGB", (W, H), (248, 248, 248))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 60, 70, 700, 550
+    cols, rows = 32, 24
+    cw = (x1 - x0) / cols
+    ch = (y1 - y0) / rows
+    for r in range(rows):
+        for c in range(cols):
+            if (c - 16) ** 2 / 64 + (r - 12) ** 2 / 36 < 1.0 and ((r + c) % 2 == 0):
+                draw.rectangle(
+                    [x0 + c * cw, y0 + r * ch, x0 + (c + 1) * cw, y0 + (r + 1) * ch],
+                    fill=(180, 60, 70),
+                )
+    for c in range(cols + 1):
+        x = round(x0 + c * cw)
+        w = 3 if (c % 10 == 0 or c == cols) else 1
+        draw.line([(x, y0), (x, y1)], fill=(20, 20, 20) if w > 1 else (120, 120, 120), width=w)
+    for r in range(rows + 1):
+        y = round(y0 + r * ch)
+        w = 3 if (r % 10 == 0 or r == rows) else 1
+        draw.line([(x0, y), (x1, y)], fill=(20, 20, 20) if w > 1 else (120, 120, 120), width=w)
+    path = os.path.join(out_dir, "case8_cross_32x24_major10.png")
+    img.save(path)
+    return ("Cross Stitch w/ 10x Major (32x24)", "cross_stitch", path, (32, 24))
+
+
+def make_rect_gauge_card(out_dir: str):
+    W, H = 640, 720
+    img = Image.new("RGB", (W, H), (30, 34, 40))
+    draw = ImageDraw.Draw(img)
+    x0, y0 = 104, 100
+    x1, y1 = x0 + 24 * 18, y0 + 40 * 13
+    draw.rectangle([x0, y0, x1, y1], fill=(238, 228, 205))
+    cols, rows = 24, 40
+    for r in range(rows):
+        for c in range(cols):
+            if ((c + r) % 4 == 0) or ((c - r) % 6 == 0):
+                cx = x0 + (c + 0.5) * (x1 - x0) / cols
+                cy = y0 + (r + 0.5) * (y1 - y0) / rows
+                draw.ellipse([cx - 4, cy - 3.5, cx + 4, cy + 3.5], fill=(28, 30, 35))
+    path = os.path.join(out_dir, "case9_rect_gauge_24x40.png")
+    img.save(path)
+    return ("Rect Gauge Punchcard (24x40)", "punchcard", path, (24, 40))
+
+
+def make_dense_fine_grid_89x149(out_dir: str):
+    """Synthetic dense ~5px/cell chart mimicking a scanned alphabet chart page."""
+    W, H = 640, 830
+    img = Image.new("RGB", (W, H), (254, 254, 254))
+    draw = ImageDraw.Draw(img)
+    cols, rows = 89, 149
+    pitch = 4.92
+    x0, y0 = 106.0, 22.0
+    x1, y1 = x0 + cols * pitch, y0 + rows * pitch
+
+    # Draw 1px interior gridlines + slightly darker 10-cell major lines
+    for c in range(1, cols):
+        x = round(x0 + c * pitch)
+        col = (60, 60, 60) if c % 10 == 0 else (130, 130, 130)
+        draw.line([(x, round(y0)), (x, round(y1))], fill=col, width=1)
+    for r in range(1, rows):
+        y = round(y0 + r * pitch)
+        col = (60, 60, 60) if r % 10 == 0 else (130, 130, 130)
+        draw.line([(round(x0), y), (round(x1), y)], fill=col, width=1)
+
+    # Outer 2px black chart border
+    draw.rectangle([round(x0), round(y0), round(x1), round(y1)], outline=(25, 25, 25), width=2)
+
+    # Sparse letter-like blocks of tiny center marks inside cells
+    for block_c in range(5):
+        for block_r in range(8):
+            bc = 6 + block_c * 16
+            br = 6 + block_r * 17
+            for dr in range(9):
+                for dc in range(9):
+                    if dr in (0, 8) or dc in (0, 8) or dr == dc:
+                        c = bc + dc
+                        r = br + dr
+                        if 0 <= c < cols and 0 <= r < rows:
+                            cx = round(x0 + (c + 0.5) * pitch)
+                            cy = round(y0 + (r + 0.5) * pitch)
+                            draw.rectangle([cx - 1, cy - 1, cx + 1, cy + 1], fill=(55, 55, 55))
+
+    # Small footer boxes below the chart (must be ignored by auto-detect)
+    draw.rectangle([106, 765, 124, 782], outline=(40, 40, 40), width=1)
+    draw.rectangle([295, 765, 313, 782], outline=(40, 40, 40), width=1)
+
+    # Subtle 0.25-degree scan tilt
+    img = img.rotate(0.25, resample=Image.BICUBIC, fillcolor=(254, 254, 254))
+    path = os.path.join(out_dir, "case10_dense_fine_89x149.png")
+    img.save(path)
+    return ("Dense Fine-Grid Chart (89x149)", "cross_stitch", path, (89, 149))
+
+
+# ---------------------------------------------------------------------------
+# Local HTTP Server Helper
+# ---------------------------------------------------------------------------
+
+class QuietHandler(http.server.SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(REPO_ROOT), **kwargs)
+
+    def log_message(self, format, *args):
+        pass
+
+
+def start_server():
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), QuietHandler)
+    port = httpd.server_address[1]
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    return httpd, port
+
+
+# ---------------------------------------------------------------------------
+# Test Runners
+# ---------------------------------------------------------------------------
+
+def run_single_image(image_path: str, mode: str, expected: tuple | None):
+    httpd, port = start_server()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(viewport={"width": 1440, "height": 900})
+            page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+            page.fill("#digi-cols", "99")
+            page.fill("#digi-rows", "99")
+            page.click(f".pattern-type-option[data-type='{mode}']")
+            page.set_input_files("#digitizer-file-input", image_path)
+            page.wait_for_timeout(600)
+            got = (int(page.input_value("#digi-cols")), int(page.input_value("#digi-rows")))
+            toast = page.inner_text("#toast .toast-message")
+            print(f"Image: {image_path} | mode={mode} | GOT={got[0]}x{got[1]} | toast={toast!r}")
+            browser.close()
+            if expected and got != expected:
+                print(f"FAIL: expected {expected[0]}x{expected[1]}, got {got[0]}x{got[1]}")
+                return 1
+            return 0
+    finally:
+        httpd.shutdown()
+
+
+def run_suite():
+    httpd, port = start_server()
+    failures = []
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="punchcard_tests_") as tmp_dir:
+            cases = [
+                make_tall_punchcard(tmp_dir),
+                make_tilted_shadow_card(tmp_dir),
+                make_cross_stitch_grid(tmp_dir),
+                make_filet_shadow_grid(tmp_dir),
+                make_brother_24x60(tmp_dir),
+                make_blank_card(tmp_dir),
+                make_irregular_punchcard(tmp_dir),
+                make_major10_cross_stitch(tmp_dir),
+                make_rect_gauge_card(tmp_dir),
+                make_dense_fine_grid_89x149(tmp_dir),
+            ]
+
+            with sync_playwright() as p:
+                browser = p.chromium.launch(headless=True)
+                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                console_errors = []
+                page.on("pageerror", lambda err: console_errors.append(str(err)))
+
+                page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+
+                # 1. Auto-detect + grid dimension estimation across all 10 cases
+                for name, ptype, path, (exp_cols, exp_rows) in cases:
+                    page.fill("#digi-cols", "99")
+                    page.fill("#digi-rows", "99")
+                    page.click(f".pattern-type-option[data-type='{ptype}']")
+                    page.set_input_files("#digitizer-file-input", path)
+                    page.wait_for_timeout(500)
+                    got_cols = int(page.input_value("#digi-cols"))
+                    got_rows = int(page.input_value("#digi-rows"))
+                    toast_msg = page.inner_text("#toast .toast-message")
+                    ok = (got_cols == exp_cols and got_rows == exp_rows)
+                    status = "PASS" if ok else "FAIL"
+                    print(f"[{status}] {name:34s} | GT={exp_cols:2d}x{exp_rows:<3d} | GOT={got_cols:2d}x{got_rows:<3d} | toast={toast_msg!r}")
+                    if not ok:
+                        failures.append(f"{name}: expected {exp_cols}x{exp_rows}, got {got_cols}x{got_rows}")
+
+                # Also check Punchcard mode on Case 10 (dense fine grid)
+                page.fill("#digi-cols", "24")
+                page.fill("#digi-rows", "32")
+                page.click(".pattern-type-option[data-type='punchcard']")
+                page.click("#btn-auto-detect")
+                page.wait_for_timeout(500)
+                got_p = (int(page.input_value("#digi-cols")), int(page.input_value("#digi-rows")))
+                ok_p = got_p == (89, 149)
+                print(f"[{'PASS' if ok_p else 'FAIL'}] {'Dense Fine-Grid (Punchcard mode)':34s} | GT=89x149 | GOT={got_p[0]:2d}x{got_p[1]:<3d}")
+                if not ok_p:
+                    failures.append(f"Dense Fine-Grid (Punchcard mode): expected 89x149, got {got_p[0]}x{got_p[1]}")
+
+                # 2. Manual adjustment of Columns & Rows after auto-detect
+                page.fill("#digi-cols", "26")
+                page.dispatch_event("#digi-cols", "input")
+                page.fill("#digi-rows", "62")
+                page.dispatch_event("#digi-rows", "input")
+                page.wait_for_timeout(150)
+                badge = page.inner_text("#workspace-dim-badge")
+                if page.input_value("#digi-cols") != "26" or page.input_value("#digi-rows") != "62" or "26" not in badge or "62" not in badge:
+                    failures.append(f"Manual cols/rows edit failed: badge={badge!r}")
+                else:
+                    print("[PASS] Manual adjustment of cols/rows works cleanly after auto-detect")
+
+                # 3. View switcher (Source / Preview / Split)
+                page.click(".view-switch-btn[data-layout='source']")
+                assert page.get_attribute("#visualizer-grid", "data-layout") == "source"
+                page.click(".view-switch-btn[data-layout='preview']")
+                assert page.get_attribute("#visualizer-grid", "data-layout") == "preview"
+                page.click(".view-switch-btn[data-layout='split']")
+                assert page.get_attribute("#visualizer-grid", "data-layout") == "split"
+                print("[PASS] View switcher (Split / Source / Preview)")
+
+                # 4. Edit Mode click + Undo / Redo + Reset to Scan
+                preview_box = page.locator("#canvas-digitizer-preview").bounding_box()
+                assert preview_box and preview_box["width"] > 10
+                page.mouse.click(preview_box["x"] + preview_box["width"] * 0.5, preview_box["y"] + preview_box["height"] * 0.5)
+                page.wait_for_timeout(150)
+                assert not page.is_disabled("#btn-undo-edit"), "Undo should be enabled after edit"
+                assert page.is_disabled("#digi-cols"), "Cols input should be locked in Edit Mode"
+                page.click("#btn-undo-edit")
+                page.wait_for_timeout(100)
+                assert not page.is_disabled("#btn-redo-edit"), "Redo should be enabled after Undo"
+                page.click("#btn-redo-edit")
+                page.wait_for_timeout(100)
+                page.click("#btn-reset-scan")
+                page.wait_for_timeout(150)
+                assert not page.is_disabled("#digi-cols"), "Cols input should unlock after Reset to Scan"
+                print("[PASS] Edit Mode lock, Undo/Redo, and Reset to Scan")
+
+                # 5. Theme toggle
+                init_theme = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+                page.click("#theme-toggle-btn")
+                toggled_theme = page.evaluate("() => document.documentElement.getAttribute('data-theme')")
+                assert toggled_theme != init_theme, f"Theme did not toggle from {init_theme}"
+                print(f"[PASS] Theme toggle ({init_theme} -> {toggled_theme})")
+
+                # 6. Embedded mode (?embed=1) + postMessage theme sync
+                page.goto(f"http://127.0.0.1:{port}/index.html?embed=1", wait_until="networkidle")
+                is_embed = page.evaluate("() => document.documentElement.getAttribute('data-embed') === 'true'")
+                assert is_embed, "?embed=1 did not set data-embed='true'"
+                page.evaluate("() => window.postMessage({ type: 'theme-change', theme: 'light' }, '*')")
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "light"
+                page.evaluate("() => window.postMessage({ type: 'theme-change', theme: 'dark' }, '*')")
+                page.wait_for_timeout(100)
+                assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
+                print("[PASS] Embedded mode (?embed=1) & postMessage theme sync")
+
+                if console_errors:
+                    failures.append(f"Uncaught page errors: {console_errors}")
+
+                browser.close()
+    finally:
+        httpd.shutdown()
+
+    if failures:
+        print("\nFAILURES:")
+        for f in failures:
+            print("  -", f)
+        return 1
+    print("\nALL TESTS PASSED!")
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Playwright test suite for Punchcard Scanner")
+    parser.add_argument("--image", help="Test a single local image file")
+    parser.add_argument("--mode", default="cross_stitch", choices=["punchcard", "cross_stitch", "filet"])
+    parser.add_argument("--expect", help="Expected grid size as COLSxROWS (e.g. 89x149)")
+    args = parser.parse_args()
+
+    if args.image:
+        expected = None
+        if args.expect:
+            c, r = args.expect.lower().split("x")
+            expected = (int(c), int(r))
+        sys.exit(run_single_image(args.image, args.mode, expected))
+
+    sys.exit(run_suite())
+
+
+if __name__ == "__main__":
+    main()

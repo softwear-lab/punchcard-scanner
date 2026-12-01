@@ -1498,7 +1498,7 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           const meanVal = sumVal / Math.max(1, len - 4);
           if (maxVal < meanVal * 2.2 || maxVal < 400) return [];
-          const peakThresh = Math.max(meanVal * 1.6, maxVal * 0.24);
+          const peakThresh = Math.max(meanVal * 1.25, maxVal * 0.14);
           const peaks = [];
           for (let i = 2; i < len - 2; i++) {
             if (proj[i] >= peakThresh && proj[i] >= proj[i - 1] && proj[i] >= proj[i + 1]) {
@@ -1512,13 +1512,9 @@ document.addEventListener('DOMContentLoaded', () => {
           return peaks;
         };
 
-        const cols = Math.max(2, parseInt(digiColsInput.value) || 24);
-        const rows = Math.max(2, parseInt(digiRowsInput.value) || 60);
-        const minGapX = Math.max(2, Math.floor((width * 0.35) / cols));
-        const minGapY = Math.max(2, Math.floor((height * 0.35) / rows));
-
-        const xPeaks = findStrongPeaks(colProj, width, minGapX);
-        const yPeaks = findStrongPeaks(rowProj, height, minGapY);
+        const minGap = Math.max(3, Math.floor(Math.min(width, height) * 0.012));
+        const xPeaks = findStrongPeaks(colProj, width, minGap);
+        const yPeaks = findStrongPeaks(rowProj, height, minGap);
 
         if (xPeaks.length < 3 || yPeaks.length < 3) return null;
 
@@ -1529,7 +1525,7 @@ document.addEventListener('DOMContentLoaded', () => {
           for (let i = 1; i < peaks.length; i++) diffs.push(peaks[i] - peaks[i - 1]);
           diffs.sort((a, b) => a - b);
           const medStep = diffs[Math.floor(diffs.length / 2)];
-          const maxJump = Math.max(medStep * 3.2, 18);
+          const maxJump = Math.max(medStep * 2.15, 16);
 
           // Find longest contiguous run of peaks with gap <= maxJump
           let bestStart = 0, bestEnd = 0, curStart = 0;
@@ -2179,7 +2175,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (colEst && rowEst) {
           const ratio = rowEst.pitch / colEst.pitch;
           const minReasonablePitch = (colEst === colLineEst || rowEst === rowLineEst) ? 3.2 : 5.5;
-          if (ratio > 2.1) {
+          if (ratio > 1.85) {
             const rowDown = colEst.pitch >= minReasonablePitch ? findNearCandidate([rowEst, rowLineEst, rowGradEst, rowMarkEst], colEst.pitch, 0.24) : null;
             if (rowDown) {
               rowEst = rowDown;
@@ -2187,7 +2183,7 @@ document.addEventListener('DOMContentLoaded', () => {
               const colUp = findNearCandidate([colEst, colLineEst, colGradEst, colMarkEst], rowEst.pitch, 0.20);
               if (colUp) colEst = colUp;
             }
-          } else if (ratio < 0.48) {
+          } else if (ratio < 0.54) {
             const colDown = rowEst.pitch >= minReasonablePitch ? findNearCandidate([colEst, colLineEst, colGradEst, colMarkEst], rowEst.pitch, 0.24) : null;
             if (colDown) {
               colEst = colDown;
