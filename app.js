@@ -999,102 +999,735 @@ document.addEventListener('DOMContentLoaded', () => {
     if (digiDropZone) digiDropZone.classList.toggle('disabled', active);
   }
 
-  // --- Automatic Corner Detection ---
+  // --- Automatic Corner Detection (Multi-Strategy CV Pipeline) ---
   function detectCorners() {
     if (!digiImage) return;
 
     try {
       const scanCanvas = document.createElement('canvas');
-      const maxDimension = 600;
+      const maxDimension = 480;
       let width = digiImage.width;
       let height = digiImage.height;
       if (width > maxDimension || height > maxDimension) {
         const scale = Math.min(maxDimension / width, maxDimension / height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
+        width = Math.max(32, Math.round(width * scale));
+        height = Math.max(32, Math.round(height * scale));
       }
       scanCanvas.width = width;
       scanCanvas.height = height;
 
       const scanCtx = scanCanvas.getContext('2d');
       scanCtx.drawImage(digiImage, 0, 0, width, height);
-      const pixels = scanCtx.getImageData(0, 0, width, height).data;
+      const rgba = scanCtx.getImageData(0, 0, width, height).data;
+      const N = width * height;
 
-      const getLuminance = (px, py) => {
-        const idx = (py * width + px) * 4;
-        return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+      // 1. Extract grayscale luminance & fast 3x3 Gaussian blur
+      const gray = new Float32Array(N);
+      for (let i = 0; i < N; i++) {
+        const p = i * 4;
+        gray[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+      }
+
+      const smooth = new Float32Array(N);
+      const tmp = new Float32Array(N);
+      for (let y = 0; y < height; y++) {
+        const row = y * width;
+        for (let x = 0; x < width; x++) {
+          const xm = x > 0 ? x - 1 : 0;
+          const xp = x < width - 1 ? x + 1 : width - 1;
+          tmp[row + x] = (gray[row + xm] + 2 * gray[row + x] + gray[row + xp]) * 0.25;
+        }
+      }
+      for (let y = 0; y < height; y++) {
+        const ym = (y > 0 ? y - 1 : 0) * width;
+        const y0 = y * width;
+        const yp = (y < height - 1 ? y + 1 : height - 1) * width;
+        for (let x = 0; x < width; x++) {
+          smooth[y0 + x] = (tmp[ym + x] + 2 * tmp[y0 + x] + tmp[yp + x]) * 0.25;
+        }
+      }
+
+      // --- Geometry Helpers ---
+      const cross2D = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+      const quadArea = (q) => {
+        // q = [TL, TR, BL, BR] -> polygon order TL -> TR -> BR -> BL
+        const poly = [q[0], q[1], q[3], q[2]];
+        let sum = 0;
+        for (let i = 0; i < 4; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % 4];
+          sum += a.x * b.y - b.x * a.y;
+        }
+        return Math.abs(sum) * 0.5;
       };
 
-      const getBaselineCornerLuminance = (cornerX, cornerY) => {
-        let sum = 0, count = 0;
-        const radius = 2;
-        for (let dy = -radius; dy <= radius; dy++) {
-          const py = cornerY + dy;
-          if (py < 0 || py >= height) continue;
-          for (let dx = -radius; dx <= radius; dx++) {
-            const px = cornerX + dx;
-            if (px < 0 || px >= width) continue;
-            sum += getLuminance(px, py);
-            count++;
+      const isValidQuad = (q) => {
+        if (!q || q.length !== 4) return false;
+        const poly = [q[0], q[1], q[3], q[2]]; // CW in image coords (y down)
+        for (let i = 0; i < 4; i++) {
+          if (!Number.isFinite(poly[i].x) || !Number.isFinite(poly[i].y)) return false;
+          if (poly[i].x < -width * 0.05 || poly[i].x > width * 1.05 ||
+              poly[i].y < -height * 0.05 || poly[i].y > height * 1.05) return false;
+        }
+        // Convexity & orientation check
+        let sign = 0;
+        for (let i = 0; i < 4; i++) {
+          const a = poly[i];
+          const b = poly[(i + 1) % 4];
+          const c = poly[(i + 2) % 4];
+          const cr = cross2D(a, b, c);
+          if (Math.abs(cr) < 1e-3) return false;
+          if (sign === 0) sign = cr > 0 ? 1 : -1;
+          else if ((cr > 0 ? 1 : -1) !== sign) return false;
+
+          // Edge length check
+          const len1 = Math.hypot(b.x - a.x, b.y - a.y);
+          const len2 = Math.hypot(c.x - b.x, c.y - b.y);
+          if (len1 < Math.min(width, height) * 0.12) return false;
+
+          // Corner angle between 42 deg and 138 deg
+          const dot = (a.x - b.x) * (c.x - b.x) + (a.y - b.y) * (c.y - b.y);
+          const cosAng = Math.max(-1, Math.min(1, dot / (len1 * len2)));
+          const deg = Math.acos(cosAng) * (180 / Math.PI);
+          if (deg < 42 || deg > 138) return false;
+        }
+        const areaRatio = quadArea(q) / (width * height);
+        return areaRatio >= 0.05 && areaRatio <= 0.98;
+      };
+
+      // Fit line a*x + b*y + c = 0 (with a^2 + b^2 = 1) using IRLS (Huber weights)
+      const fitLineIRLS = (pts) => {
+        if (pts.length < 2) return null;
+        let weights = new Float64Array(pts.length).fill(1);
+        let a = 0, b = 1, c = 0;
+        for (let iter = 0; iter < 5; iter++) {
+          let wSum = 0, mx = 0, my = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const w = weights[i];
+            wSum += w;
+            mx += w * pts[i].x;
+            my += w * pts[i].y;
+          }
+          if (wSum <= 1e-6) return null;
+          mx /= wSum;
+          my /= wSum;
+
+          let sxx = 0, syy = 0, sxy = 0;
+          for (let i = 0; i < pts.length; i++) {
+            const w = weights[i];
+            const dx = pts[i].x - mx;
+            const dy = pts[i].y - my;
+            sxx += w * dx * dx;
+            syy += w * dy * dy;
+            sxy += w * dx * dy;
+          }
+          // Eigenvector for smallest eigenvalue of 2x2 covariance
+          const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+          // Direction vector = (cos, sin), normal = (-sin, cos)
+          a = -Math.sin(theta);
+          b = Math.cos(theta);
+          c = -(a * mx + b * my);
+
+          // Update Huber weights
+          const delta = 2.0;
+          for (let i = 0; i < pts.length; i++) {
+            const d = Math.abs(a * pts[i].x + b * pts[i].y + c);
+            weights[i] = d <= delta ? 1.0 : (delta / d);
           }
         }
-        return count > 0 ? sum / count : getLuminance(cornerX, cornerY);
+        return { a, b, c };
       };
 
-      const scanRayInward = (startX, startY, dx, dy) => {
-        const baselineL = getBaselineCornerLuminance(startX, startY);
-        const maxSteps = Math.floor(Math.min(width, height) * 0.45);
-        const threshold = 35;
+      const intersectLines = (l1, l2) => {
+        if (!l1 || !l2) return null;
+        const det = l1.a * l2.b - l2.a * l1.b;
+        if (Math.abs(det) < 1e-5) return null;
+        return {
+          x: (l1.b * l2.c - l2.b * l1.c) / det,
+          y: (l2.a * l1.c - l1.a * l2.c) / det
+        };
+      };
 
-        for (let t = 5; t < maxSteps; t++) {
-          const px = startX + dx * t;
-          const py = startY + dy * t;
-          if (px < 0 || px >= width || py < 0 || py >= height) break;
-          const L = getLuminance(px, py);
-          if (Math.abs(L - baselineL) > threshold) {
-            let confirmCount = 0;
-            const confirmSteps = 4;
-            for (let k = 1; k <= confirmSteps; k++) {
-              const cx = px + dx * k;
-              const cy = py + dy * k;
-              if (cx >= 0 && cx < width && cy >= 0 && cy < height) {
-                if (Math.abs(getLuminance(cx, cy) - baselineL) > threshold) confirmCount++;
+      // Order 4 arbitrary corner points as [TL, TR, BL, BR]
+      const orderCorners = (pts) => {
+        if (!pts || pts.length !== 4) return null;
+        const cx = (pts[0].x + pts[1].x + pts[2].x + pts[3].x) * 0.25;
+        const cy = (pts[0].y + pts[1].y + pts[2].y + pts[3].y) * 0.25;
+        // Sort clockwise around centroid starting from top-left
+        const sorted = pts.slice().sort((p, q) => Math.atan2(p.y - cy, p.x - cx) - Math.atan2(q.y - cy, q.x - cx));
+        // Rotate so index 0 has minimum x + y (top-left)
+        let tlIdx = 0;
+        let bestSum = Infinity;
+        for (let i = 0; i < 4; i++) {
+          const s = sorted[i].x + sorted[i].y;
+          if (s < bestSum) { bestSum = s; tlIdx = i; }
+        }
+        const tl = sorted[tlIdx];
+        const tr = sorted[(tlIdx + 1) % 4];
+        const br = sorted[(tlIdx + 2) % 4];
+        const bl = sorted[(tlIdx + 3) % 4];
+        return [tl, tr, bl, br];
+      };
+
+      // Convex hull (Andrew's monotone chain)
+      const convexHull = (pts) => {
+        if (pts.length <= 3) return pts.slice();
+        const sorted = pts.slice().sort((a, b) => a.x === b.x ? a.y - b.y : a.x - b.x);
+        const lower = [];
+        for (const p of sorted) {
+          while (lower.length >= 2 && cross2D(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+            lower.pop();
+          }
+          lower.push(p);
+        }
+        const upper = [];
+        for (let i = sorted.length - 1; i >= 0; i--) {
+          const p = sorted[i];
+          while (upper.length >= 2 && cross2D(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+            upper.pop();
+          }
+          upper.push(p);
+        }
+        lower.pop();
+        upper.pop();
+        return lower.concat(upper);
+      };
+
+      // Find best 4-vertex quadrilateral on a convex hull (maximizing inscribed quad area)
+      // then refine edges via IRLS line fitting on the actual boundary pixels
+      const fitQuadFromBoundary = (boundaryPts) => {
+        if (boundaryPts.length < 16) return null;
+        const hull = convexHull(boundaryPts);
+        const H = hull.length;
+        if (H < 4) return null;
+
+        // Seed 4 hull indices using extreme diagonal projections
+        let iTL = 0, iTR = 0, iBR = 0, iBL = 0;
+        for (let i = 1; i < H; i++) {
+          const p = hull[i];
+          if (p.x + p.y < hull[iTL].x + hull[iTL].y) iTL = i;
+          if (p.x - p.y > hull[iTR].x - hull[iTR].y) iTR = i;
+          if (p.x + p.y > hull[iBR].x + hull[iBR].y) iBR = i;
+          if (p.x - p.y < hull[iBL].x - hull[iBL].y) iBL = i;
+        }
+        // Build sorted unique 4 indices in hull order
+        let idxs = Array.from(new Set([iTL, iTR, iBR, iBL])).sort((a, b) => a - b);
+        if (idxs.length < 4) {
+          idxs = [0, Math.floor(H / 4), Math.floor(H / 2), Math.floor((3 * H) / 4)];
+        }
+
+        const polyArea4 = (i0, i1, i2, i3) => {
+          const s = [i0, i1, i2, i3].sort((u, v) => u - v);
+          const a = hull[s[0]], b = hull[s[1]], c = hull[s[2]], d = hull[s[3]];
+          return Math.abs(cross2D(a, b, c)) * 0.5 + Math.abs(cross2D(a, c, d)) * 0.5;
+        };
+
+        // Coordinate ascent on hull vertices to maximize inscribed quad area (handles arbitrary rotation)
+        let improved = true;
+        for (let pass = 0; pass < 8 && improved; pass++) {
+          improved = false;
+          for (let k = 0; k < 4; k++) {
+            let bestIdx = idxs[k];
+            let bestA = polyArea4(idxs[0], idxs[1], idxs[2], idxs[3]);
+            for (let j = 0; j < H; j++) {
+              if (j === idxs[(k + 1) % 4] || j === idxs[(k + 2) % 4] || j === idxs[(k + 3) % 4]) continue;
+              const prev = idxs[k];
+              idxs[k] = j;
+              const candA = polyArea4(idxs[0], idxs[1], idxs[2], idxs[3]);
+              if (candA > bestA + 1e-3) {
+                bestA = candA;
+                bestIdx = j;
+                improved = true;
+              }
+              idxs[k] = prev;
+            }
+            idxs[k] = bestIdx;
+          }
+        }
+        idxs.sort((u, v) => u - v);
+
+        const seed = orderCorners([hull[idxs[0]], hull[idxs[1]], hull[idxs[2]], hull[idxs[3]]]);
+        if (!seed) return null;
+
+        // Refine each of the 4 sides via IRLS line fitting on boundary points belonging to that edge
+        const edges = [
+          [seed[0], seed[1]], // top
+          [seed[1], seed[3]], // right
+          [seed[3], seed[2]], // bottom
+          [seed[2], seed[0]]  // left
+        ];
+        const buckets = [[], [], [], []];
+        const tol = Math.max(5, Math.min(width, height) * 0.03);
+
+        for (let i = 0; i < boundaryPts.length; i++) {
+          const p = boundaryPts[i];
+          let bestEdge = -1;
+          let bestDist = tol;
+          for (let e = 0; e < 4; e++) {
+            const A = edges[e][0];
+            const B = edges[e][1];
+            const vx = B.x - A.x;
+            const vy = B.y - A.y;
+            const len2 = vx * vx + vy * vy;
+            if (len2 < 4) continue;
+            const t = ((p.x - A.x) * vx + (p.y - A.y) * vy) / len2;
+            // Exclude 10% near corners so rounded corners don't tilt the fitted edge
+            if (t < 0.1 || t > 0.9) continue;
+            const px = A.x + t * vx;
+            const py = A.y + t * vy;
+            const d = Math.hypot(p.x - px, p.y - py);
+            if (d < bestDist) {
+              bestDist = d;
+              bestEdge = e;
+            }
+          }
+          if (bestEdge !== -1) buckets[bestEdge].push(p);
+        }
+
+        if (buckets.every(b => b.length >= 6)) {
+          const lines = buckets.map(fitLineIRLS);
+          const cTL = intersectLines(lines[3], lines[0]);
+          const cTR = intersectLines(lines[0], lines[1]);
+          const cBR = intersectLines(lines[1], lines[2]);
+          const cBL = intersectLines(lines[2], lines[3]);
+          const refined = [cTL, cTR, cBL, cBR];
+          if (isValidQuad(refined)) return refined;
+        }
+
+        return isValidQuad(seed) ? seed : null;
+      };
+
+      // =====================================================================
+      // STRATEGY B: Foreground Card Quadrilateral (RGB + Luma Otsu + Outer Contour)
+      // =====================================================================
+      const detectCardQuad = () => {
+        // Sample full 3% perimeter for robust median background color & MAD
+        const borderR = [], borderG = [], borderB = [];
+        const margin = Math.max(2, Math.floor(Math.min(width, height) * 0.025));
+        const step = Math.max(1, Math.floor(Math.max(width, height) / 120));
+        for (let x = 0; x < width; x += step) {
+          for (const y of [margin, height - 1 - margin]) {
+            const p = (y * width + x) * 4;
+            borderR.push(rgba[p]); borderG.push(rgba[p + 1]); borderB.push(rgba[p + 2]);
+          }
+        }
+        for (let y = 0; y < height; y += step) {
+          for (const x of [margin, width - 1 - margin]) {
+            const p = (y * width + x) * 4;
+            borderR.push(rgba[p]); borderG.push(rgba[p + 1]); borderB.push(rgba[p + 2]);
+          }
+        }
+        const median = (arr) => {
+          const s = arr.slice().sort((a, b) => a - b);
+          return s[Math.floor(s.length / 2)] || 0;
+        };
+        const bgR = median(borderR), bgG = median(borderG), bgB = median(borderB);
+
+        const borderDists = [];
+        for (let i = 0; i < borderR.length; i++) {
+          borderDists.push(Math.hypot(borderR[i] - bgR, borderG[i] - bgG, borderB[i] - bgB));
+        }
+        const bgMad = median(borderDists);
+
+        // Compute per-pixel distance from background (0..255 scaled)
+        const dist = new Uint8Array(N);
+        const hist = new Uint32Array(256);
+        for (let i = 0; i < N; i++) {
+          const p = i * 4;
+          const d = Math.min(255, Math.round(Math.hypot(rgba[p] - bgR, rgba[p + 1] - bgG, rgba[p + 2] - bgB) * 0.65));
+          dist[i] = d;
+          hist[d]++;
+        }
+
+        // Otsu threshold on distance histogram
+        let totalSum = 0;
+        for (let t = 0; t < 256; t++) totalSum += t * hist[t];
+        let sumB = 0, wB = 0, maxVar = 0, otsuT = 28;
+        for (let t = 0; t < 256; t++) {
+          wB += hist[t];
+          if (wB === 0) continue;
+          const wF = N - wB;
+          if (wF === 0) break;
+          sumB += t * hist[t];
+          const mB = sumB / wB;
+          const mF = (totalSum - sumB) / wF;
+          const v = wB * wF * (mB - mF) * (mB - mF);
+          if (v > maxVar) { maxVar = v; otsuT = t; }
+        }
+        const thresh = Math.max(18, Math.round(bgMad * 2.2), Math.min(otsuT, 110));
+
+        // Build foreground mask
+        const mask = new Uint8Array(N);
+        let fgCount = 0;
+        for (let i = 0; i < N; i++) {
+          if (dist[i] >= thresh) {
+            mask[i] = 1;
+            fgCount++;
+          }
+        }
+        const fgRatio = fgCount / N;
+        if (fgRatio < 0.05 || fgRatio > 0.94) return null;
+
+        // Flood-fill exterior background from image edges so interior punched holes
+        // are NEVER treated as outer card boundary pixels
+        const isOuterBg = new Uint8Array(N);
+        const queue = new Int32Array(N);
+        let bgHead = 0, bgTail = 0;
+        const enqueueBg = (idx) => {
+          if (!mask[idx] && !isOuterBg[idx]) {
+            isOuterBg[idx] = 1;
+            queue[bgTail++] = idx;
+          }
+        };
+        for (let x = 0; x < width; x++) {
+          enqueueBg(x);
+          enqueueBg((height - 1) * width + x);
+        }
+        for (let y = 1; y < height - 1; y++) {
+          enqueueBg(y * width);
+          enqueueBg(y * width + (width - 1));
+        }
+        while (bgHead < bgTail) {
+          const cur = queue[bgHead++];
+          const cx = cur % width;
+          const cy = (cur - cx) / width;
+          if (cx > 0) enqueueBg(cur - 1);
+          if (cx < width - 1) enqueueBg(cur + 1);
+          if (cy > 0) enqueueBg(cur - width);
+          if (cy < height - 1) enqueueBg(cur + width);
+        }
+
+        // Connected component labeling (BFS) on solid foreground (mask || !isOuterBg)
+        const visited = new Uint8Array(N);
+        let bestComp = null;
+        let bestScore = 0;
+
+        for (let y = 1; y < height - 1; y++) {
+          for (let x = 1; x < width - 1; x++) {
+            const idx = y * width + x;
+            if (isOuterBg[idx] || visited[idx]) continue;
+
+            let qHead = 0, qTail = 0;
+            queue[qTail++] = idx;
+            visited[idx] = 1;
+            let borderTouch = 0;
+            const compBoundary = [];
+
+            while (qHead < qTail) {
+              const cur = queue[qHead++];
+              const cx = cur % width;
+              const cy = (cur - cx) / width;
+              if (cx === 0 || cx === width - 1 || cy === 0 || cy === height - 1) borderTouch++;
+
+              let isOuterEdge = false;
+              const nbrs = [
+                cx > 0 ? cur - 1 : -1,
+                cx < width - 1 ? cur + 1 : -1,
+                cy > 0 ? cur - width : -1,
+                cy < height - 1 ? cur + width : -1
+              ];
+              for (let k = 0; k < 4; k++) {
+                const nb = nbrs[k];
+                if (nb === -1 || isOuterBg[nb]) {
+                  isOuterEdge = true;
+                } else if (!visited[nb]) {
+                  visited[nb] = 1;
+                  queue[qTail++] = nb;
+                }
+              }
+              if (isOuterEdge) compBoundary.push({ x: cx, y: cy });
+            }
+
+            // Favor large components that don't span the entire outer photo border
+            const areaFrac = qTail / N;
+            if (areaFrac < 0.05) continue;
+            const borderPenalty = borderTouch > (width + height) * 0.4 ? 0.35 : 1.0;
+            const score = qTail * borderPenalty;
+            if (score > bestScore) {
+              bestScore = score;
+              bestComp = compBoundary;
+            }
+          }
+        }
+
+        if (!bestComp || bestComp.length < 24) return null;
+        return fitQuadFromBoundary(bestComp);
+      };
+
+      // =====================================================================
+      // STRATEGY A: Gridline / Printed Chart Frame Detector (Cross Stitch & Filet)
+      // =====================================================================
+      const detectGridFrame = () => {
+        // Compute directional Sobel gradients
+        const gxAbs = new Float32Array(N);
+        const gyAbs = new Float32Array(N);
+        const colProj = new Float64Array(width);
+        const rowProj = new Float64Array(height);
+
+        for (let y = 1; y < height - 1; y++) {
+          const ym = (y - 1) * width;
+          const y0 = y * width;
+          const yp = (y + 1) * width;
+          for (let x = 1; x < width - 1; x++) {
+            const gx = -smooth[ym + x - 1] + smooth[ym + x + 1]
+                       - 2 * smooth[y0 + x - 1] + 2 * smooth[y0 + x + 1]
+                       - smooth[yp + x - 1] + smooth[yp + x + 1];
+            const gy = -smooth[ym + x - 1] - 2 * smooth[ym + x] - smooth[ym + x + 1]
+                       + smooth[yp + x - 1] + 2 * smooth[yp + x] + smooth[yp + x + 1];
+            const ax = Math.abs(gx);
+            const ay = Math.abs(gy);
+            gxAbs[y0 + x] = ax;
+            gyAbs[y0 + x] = ay;
+            if (ax > 26 && ax > ay * 1.35) colProj[x] += ax;
+            if (ay > 26 && ay > ax * 1.35) rowProj[y] += ay;
+          }
+        }
+
+        const findStrongPeaks = (proj, len, minGap) => {
+          let maxVal = 0, sumVal = 0;
+          for (let i = 2; i < len - 2; i++) {
+            if (proj[i] > maxVal) maxVal = proj[i];
+            sumVal += proj[i];
+          }
+          const meanVal = sumVal / Math.max(1, len - 4);
+          if (maxVal < meanVal * 2.2 || maxVal < 400) return [];
+          const peakThresh = Math.max(meanVal * 1.6, maxVal * 0.24);
+          const peaks = [];
+          for (let i = 2; i < len - 2; i++) {
+            if (proj[i] >= peakThresh && proj[i] >= proj[i - 1] && proj[i] >= proj[i + 1]) {
+              if (peaks.length === 0 || i - peaks[peaks.length - 1] >= minGap) {
+                peaks.push(i);
+              } else if (proj[i] > proj[peaks[peaks.length - 1]]) {
+                peaks[peaks.length - 1] = i;
               }
             }
-            if (confirmCount >= confirmSteps - 1) {
-              return { x: px / width, y: py / height };
+          }
+          return peaks;
+        };
+
+        const cols = Math.max(2, parseInt(digiColsInput.value) || 24);
+        const rows = Math.max(2, parseInt(digiRowsInput.value) || 60);
+        const minGapX = Math.max(2, Math.floor((width * 0.35) / cols));
+        const minGapY = Math.max(2, Math.floor((height * 0.35) / rows));
+
+        const xPeaks = findStrongPeaks(colProj, width, minGapX);
+        const yPeaks = findStrongPeaks(rowProj, height, minGapY);
+
+        if (xPeaks.length < 3 || yPeaks.length < 3) return null;
+
+        // Trim isolated outlier lines far from the main periodic cluster
+        const trimCluster = (peaks) => {
+          if (peaks.length < 4) return [peaks[0], peaks[peaks.length - 1]];
+          const diffs = [];
+          for (let i = 1; i < peaks.length; i++) diffs.push(peaks[i] - peaks[i - 1]);
+          diffs.sort((a, b) => a - b);
+          const medStep = diffs[Math.floor(diffs.length / 2)];
+          const maxJump = Math.max(medStep * 3.2, 18);
+
+          // Find longest contiguous run of peaks with gap <= maxJump
+          let bestStart = 0, bestEnd = 0, curStart = 0;
+          for (let i = 1; i < peaks.length; i++) {
+            if (peaks[i] - peaks[i - 1] > maxJump) {
+              if (i - 1 - curStart > bestEnd - bestStart) {
+                bestStart = curStart;
+                bestEnd = i - 1;
+              }
+              curStart = i;
+            }
+          }
+          if (peaks.length - 1 - curStart > bestEnd - bestStart) {
+            bestStart = curStart;
+            bestEnd = peaks.length - 1;
+          }
+          return [peaks[bestStart], peaks[bestEnd]];
+        };
+
+        const [x0, x1] = trimCluster(xPeaks);
+        const [y0, y1] = trimCluster(yPeaks);
+
+        if (x1 - x0 < width * 0.2 || y1 - y0 < height * 0.2) return null;
+
+        // Refine slightly tilted outer grid borders by fitting lines along the 4 perimeter strips
+        const strip = Math.max(4, Math.round(Math.min(width, height) * 0.025));
+        const topPts = [], botPts = [], leftPts = [], rightPts = [];
+
+        for (let x = x0 + strip; x <= x1 - strip; x += 2) {
+          let bestTopY = -1, bestTopV = 35;
+          for (let y = Math.max(1, y0 - strip); y <= Math.min(height - 2, y0 + strip); y++) {
+            if (gyAbs[y * width + x] > bestTopV) { bestTopV = gyAbs[y * width + x]; bestTopY = y; }
+          }
+          if (bestTopY !== -1) topPts.push({ x, y: bestTopY });
+
+          let bestBotY = -1, bestBotV = 35;
+          for (let y = Math.max(1, y1 - strip); y <= Math.min(height - 2, y1 + strip); y++) {
+            if (gyAbs[y * width + x] > bestBotV) { bestBotV = gyAbs[y * width + x]; bestBotY = y; }
+          }
+          if (bestBotY !== -1) botPts.push({ x, y: bestBotY });
+        }
+
+        for (let y = y0 + strip; y <= y1 - strip; y += 2) {
+          let bestLeftX = -1, bestLeftV = 35;
+          for (let x = Math.max(1, x0 - strip); x <= Math.min(width - 2, x0 + strip); x++) {
+            if (gxAbs[y * width + x] > bestLeftV) { bestLeftV = gxAbs[y * width + x]; bestLeftX = x; }
+          }
+          if (bestLeftX !== -1) leftPts.push({ x: bestLeftX, y });
+
+          let bestRightX = -1, bestRightV = 35;
+          for (let x = Math.max(1, x1 - strip); x <= Math.min(width - 2, x1 + strip); x++) {
+            if (gxAbs[y * width + x] > bestRightV) { bestRightV = gxAbs[y * width + x]; bestRightX = x; }
+          }
+          if (bestRightX !== -1) rightPts.push({ x: bestRightX, y });
+        }
+
+        if (topPts.length >= 6 && botPts.length >= 6 && leftPts.length >= 6 && rightPts.length >= 6) {
+          const lTop = fitLineIRLS(topPts);
+          const lBot = fitLineIRLS(botPts);
+          const lLeft = fitLineIRLS(leftPts);
+          const lRight = fitLineIRLS(rightPts);
+          const refined = [
+            intersectLines(lLeft, lTop),
+            intersectLines(lTop, lRight),
+            intersectLines(lBot, lLeft),
+            intersectLines(lRight, lBot)
+          ];
+          if (isValidQuad(refined)) return refined;
+        }
+
+        const boxQuad = [
+          { x: x0, y: y0 },
+          { x: x1, y: y0 },
+          { x: x0, y: y1 },
+          { x: x1, y: y1 }
+        ];
+        return isValidQuad(boxQuad) ? boxQuad : null;
+      };
+
+      // =====================================================================
+      // STRATEGY C: Adaptive Local-Contrast Pattern Bounds (Tight crops / Uneven lighting)
+      // =====================================================================
+      const detectAdaptiveMarksQuad = () => {
+        // Integral image of smooth luminance for O(1) local box mean
+        const iw = width + 1;
+        const integral = new Float64Array(iw * (height + 1));
+        for (let y = 0; y < height; y++) {
+          let rowSum = 0;
+          const sRow = y * width;
+          const iPrev = y * iw;
+          const iCur = (y + 1) * iw;
+          for (let x = 0; x < width; x++) {
+            rowSum += smooth[sRow + x];
+            integral[iCur + x + 1] = integral[iPrev + x + 1] + rowSum;
+          }
+        }
+
+        const win = Math.max(8, Math.round(Math.min(width, height) * 0.06));
+        const markPts = [];
+        const invert = Boolean(chkInvert && chkInvert.checked);
+
+        for (let y = 2; y < height - 2; y += 2) {
+          const y0 = Math.max(0, y - win);
+          const y1 = Math.min(height, y + win + 1);
+          for (let x = 2; x < width - 2; x += 2) {
+            const x0 = Math.max(0, x - win);
+            const x1 = Math.min(width, x + win + 1);
+            const area = (x1 - x0) * (y1 - y0);
+            const localMean = (integral[y1 * iw + x1] - integral[y0 * iw + x1] - integral[y1 * iw + x0] + integral[y0 * iw + x0]) / area;
+            const diff = invert ? (smooth[y * width + x] - localMean) : (localMean - smooth[y * width + x]);
+            if (diff > 24) {
+              markPts.push({ x, y });
             }
           }
         }
-        return null;
+
+        if (markPts.length < 30) return null;
+
+        // Robust 2nd..98th percentile bounding quad (ignores stray dust near edges)
+        const xs = markPts.map(p => p.x).sort((a, b) => a - b);
+        const ys = markPts.map(p => p.y).sort((a, b) => a - b);
+        const lo = Math.floor(xs.length * 0.02);
+        const hi = Math.min(xs.length - 1, Math.floor(xs.length * 0.98));
+        const padX = (xs[hi] - xs[lo]) / Math.max(4, (parseInt(digiColsInput.value) || 24) * 2);
+        const padY = (ys[hi] - ys[lo]) / Math.max(4, (parseInt(digiRowsInput.value) || 60) * 2);
+
+        const x0 = Math.max(0, xs[lo] - padX);
+        const x1 = Math.min(width - 1, xs[hi] + padX);
+        const y0 = Math.max(0, ys[lo] - padY);
+        const y1 = Math.min(height - 1, ys[hi] + padY);
+        const quad = [
+          { x: x0, y: y0 },
+          { x: x1, y: y0 },
+          { x: x0, y: y1 },
+          { x: x1, y: y1 }
+        ];
+        return isValidQuad(quad) ? quad : null;
       };
 
-      const tlNorm = scanRayInward(0, 0, 1, 1) || { x: 0.15, y: 0.15 };
-      const trNorm = scanRayInward(width - 1, 0, -1, 1) || { x: 0.85, y: 0.15 };
-      const blNorm = scanRayInward(0, height - 1, 1, -1) || { x: 0.15, y: 0.85 };
-      const brNorm = scanRayInward(width - 1, height - 1, -1, -1) || { x: 0.85, y: 0.85 };
+      // =====================================================================
+      // Run Strategies in Pattern-Appropriate Priority Order
+      // =====================================================================
+      let detected = null;
+      let methodLabel = '';
+
+      if (currentPatternType === 'cross_stitch' || currentPatternType === 'filet') {
+        detected = detectGridFrame();
+        if (detected) methodLabel = 'grid frame';
+        if (!detected) {
+          detected = detectCardQuad();
+          if (detected) methodLabel = 'chart contour';
+        }
+        if (!detected) {
+          detected = detectAdaptiveMarksQuad();
+          if (detected) methodLabel = 'pattern bounds';
+        }
+      } else {
+        // Punchcard mode: prefer outer card quadrilateral, then grid frame, then hole bounds
+        detected = detectCardQuad();
+        if (detected) methodLabel = 'card contour';
+        if (!detected) {
+          detected = detectGridFrame();
+          if (detected) methodLabel = 'grid frame';
+        }
+        if (!detected) {
+          detected = detectAdaptiveMarksQuad();
+          if (detected) methodLabel = 'hole cluster';
+        }
+      }
 
       const w = canvasDigiSource.width;
       const h = canvasDigiSource.height;
-      digiHandles = [
-        { x: tlNorm.x * w, y: tlNorm.y * h, label: 'TL' },
-        { x: trNorm.x * w, y: trNorm.y * h, label: 'TR' },
-        { x: blNorm.x * w, y: blNorm.y * h, label: 'BL' },
-        { x: brNorm.x * w, y: brNorm.y * h, label: 'BR' }
-      ];
 
-      drawDigitizerOverlay();
-      digitize();
-      showToast('Grid corners auto-calibrated', 'success');
+      if (detected) {
+        const clamp = (v, max) => Math.max(0, Math.min(max, v));
+        digiHandles = [
+          { x: clamp((detected[0].x / width) * w, w), y: clamp((detected[0].y / height) * h, h), label: 'TL' },
+          { x: clamp((detected[1].x / width) * w, w), y: clamp((detected[1].y / height) * h, h), label: 'TR' },
+          { x: clamp((detected[2].x / width) * w, w), y: clamp((detected[2].y / height) * h, h), label: 'BL' },
+          { x: clamp((detected[3].x / width) * w, w), y: clamp((detected[3].y / height) * h, h), label: 'BR' }
+        ];
+        drawDigitizerOverlay();
+        digitize();
+        showToast(`Corners auto-detected (${methodLabel})`, 'success');
+      } else {
+        digiHandles = [
+          { x: w * 0.12, y: h * 0.12, label: 'TL' },
+          { x: w * 0.88, y: h * 0.12, label: 'TR' },
+          { x: w * 0.12, y: h * 0.88, label: 'BL' },
+          { x: w * 0.88, y: h * 0.88, label: 'BR' }
+        ];
+        drawDigitizerOverlay();
+        digitize();
+        showToast('Could not lock onto edges cleanly. Drag pins to align.', 'info');
+      }
     } catch (err) {
       console.error('Corner detection error:', err);
       const w = canvasDigiSource.width;
       const h = canvasDigiSource.height;
       digiHandles = [
-        { x: w * 0.15, y: h * 0.15, label: 'TL' },
-        { x: w * 0.85, y: h * 0.15, label: 'TR' },
-        { x: w * 0.15, y: h * 0.85, label: 'BL' },
-        { x: w * 0.85, y: h * 0.85, label: 'BR' }
+        { x: w * 0.12, y: h * 0.12, label: 'TL' },
+        { x: w * 0.88, y: h * 0.12, label: 'TR' },
+        { x: w * 0.12, y: h * 0.88, label: 'BL' },
+        { x: w * 0.88, y: h * 0.88, label: 'BR' }
       ];
       drawDigitizerOverlay();
       digitize();
