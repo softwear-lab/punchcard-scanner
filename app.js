@@ -184,6 +184,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const digiCoverageVal = document.getElementById('digi-coverage-val');
   const digiMarginSlider = document.getElementById('digi-margin-slider');
   const digiMarginVal = document.getElementById('digi-margin-val');
+  const chkAutoEnhance = document.getElementById('chk-auto-enhance');
   const chkInvert = document.getElementById('chk-invert');
 
   const canvasDigiSource = document.getElementById('canvas-digitizer-source');
@@ -196,6 +197,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnRedoEdit = document.getElementById('btn-redo-edit');
   const chkGridlines = document.getElementById('chk-gridlines');
   const btnAutoDetect = document.getElementById('btn-auto-detect');
+  const btnAutoTune = document.getElementById('btn-auto-tune');
   const exportDimNote = document.getElementById('export-dim-note');
   const workspaceDimBadge = document.getElementById('workspace-dim-badge');
   const visualizerGrid = document.getElementById('visualizer-grid');
@@ -495,6 +497,12 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   });
 
+  if (chkAutoEnhance) {
+    chkAutoEnhance.addEventListener('change', () => {
+      if (digiImage) digitize();
+    });
+  }
+
   if (chkInvert) {
     chkInvert.addEventListener('change', () => {
       if (digiImage) digitize();
@@ -540,6 +548,7 @@ document.addEventListener('DOMContentLoaded', () => {
         activeDigiHandle = -1;
         btnDownloadDigitized.disabled = false;
         if (btnAutoDetect) btnAutoDetect.disabled = false;
+        if (btnAutoTune) btnAutoTune.disabled = false;
 
         setEditMode(false);
         clearHistory();
@@ -595,6 +604,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     if (btnDownloadDigitized) btnDownloadDigitized.disabled = true;
     if (btnAutoDetect) btnAutoDetect.disabled = true;
+    if (btnAutoTune) btnAutoTune.disabled = true;
 
     const uploadStatusBox = document.getElementById('upload-status-box');
     const dropZone = document.getElementById('digitizer-drop-zone');
@@ -728,6 +738,204 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  // --- Auto-Enhance Contrast Helpers ---
+  // Global percentile contrast stretch (1st..99th percentile -> 0..255, gain capped to avoid amplifying blank noise)
+  function autoContrastGray(buf, maxGain = 4.0) {
+    const N = buf.length;
+    if (N < 64) return;
+    const hist = new Uint32Array(256);
+    for (let i = 0; i < N; i++) {
+      const v = buf[i];
+      hist[v < 0 ? 0 : (v > 255 ? 255 : (v | 0))]++;
+    }
+    const loTarget = Math.max(1, Math.floor(N * 0.002));
+    const hiTarget = Math.max(loTarget + 1, Math.floor(N * 0.998));
+    let acc = 0, pLo = 0, pHi = 255;
+    for (let b = 0; b < 256; b++) {
+      acc += hist[b];
+      if (acc >= loTarget) { pLo = b; break; }
+    }
+    acc = 0;
+    for (let b = 0; b < 256; b++) {
+      acc += hist[b];
+      if (acc >= hiTarget) { pHi = b; break; }
+    }
+    const range = pHi - pLo;
+    if (range < 16 || range >= 238) return; // Skip flat/blank images or already full-range scans
+    const rawGain = 255 / range;
+    if (rawGain <= maxGain) {
+      for (let i = 0; i < N; i++) {
+        const s = (buf[i] - pLo) * rawGain;
+        buf[i] = s < 0 ? 0 : (s > 255 ? 255 : s);
+      }
+    } else {
+      const mid = 0.5 * (pLo + pHi);
+      for (let i = 0; i < N; i++) {
+        const s = (buf[i] - mid) * maxGain + 127.5;
+        buf[i] = s < 0 ? 0 : (s > 255 ? 255 : s);
+      }
+    }
+  }
+
+  // Illumination-normalized + quad-stretched luminance accessor for digitize():
+  // Removes directional shadows via a smooth local paper/background envelope (morphological
+  // closing on a coarse 160px grid), then stretches compressed low-contrast quads to full range.
+  function buildAutoEnhancedLuminance(pixels, imgW, imgH, qTL, qTR, qBL, qBR, invert) {
+    const rawLumAt = (x, y) => {
+      if (x < 0 || x >= imgW || y < 0 || y >= imgH) return invert ? 0 : 255;
+      const idx = (y * imgW + x) * 4;
+      return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+    };
+
+    const maxBgDim = 160;
+    const scale = Math.min(1, maxBgDim / Math.max(imgW, imgH));
+    const bgW = Math.max(24, Math.round(imgW * scale));
+    const bgH = Math.max(24, Math.round(imgH * scale));
+    const bgN = bgW * bgH;
+    const coarse = new Float32Array(bgN);
+
+    for (let y = 0; y < bgH; y++) {
+      const sy = Math.min(imgH - 1, Math.floor(((y + 0.5) / bgH) * imgH));
+      const rowOff = y * bgW;
+      for (let x = 0; x < bgW; x++) {
+        const sx = Math.min(imgW - 1, Math.floor(((x + 0.5) / bgW) * imgW));
+        coarse[rowOff + x] = rawLumAt(sx, sy);
+      }
+    }
+
+    // Separable 1D dilate (for bright paper bg) or erode (for dark bg when inverted)
+    const rMorph = Math.max(8, Math.round(Math.min(bgW, bgH) * 0.14));
+    const tmpM = new Float32Array(bgN);
+    const env = new Float32Array(bgN);
+
+    for (let y = 0; y < bgH; y++) {
+      const rowOff = y * bgW;
+      for (let x = 0; x < bgW; x++) {
+        const x0 = Math.max(0, x - rMorph);
+        const x1 = Math.min(bgW - 1, x + rMorph);
+        let best = coarse[rowOff + x0];
+        if (invert) {
+          for (let k = x0 + 1; k <= x1; k++) { const v = coarse[rowOff + k]; if (v < best) best = v; }
+        } else {
+          for (let k = x0 + 1; k <= x1; k++) { const v = coarse[rowOff + k]; if (v > best) best = v; }
+        }
+        tmpM[rowOff + x] = best;
+      }
+    }
+    for (let x = 0; x < bgW; x++) {
+      for (let y = 0; y < bgH; y++) {
+        const y0 = Math.max(0, y - rMorph);
+        const y1 = Math.min(bgH - 1, y + rMorph);
+        let best = tmpM[y0 * bgW + x];
+        if (invert) {
+          for (let k = y0 + 1; k <= y1; k++) { const v = tmpM[k * bgW + x]; if (v < best) best = v; }
+        } else {
+          for (let k = y0 + 1; k <= y1; k++) { const v = tmpM[k * bgW + x]; if (v > best) best = v; }
+        }
+        env[y * bgW + x] = best;
+      }
+    }
+
+    // Separable 1D box blur to turn morphological envelope into a smooth illumination field
+    const rBlur = Math.max(6, Math.round(rMorph * 0.75));
+    const bgField = new Float32Array(bgN);
+    const pref = new Float64Array(Math.max(bgW, bgH) + 1);
+
+    for (let y = 0; y < bgH; y++) {
+      const rowOff = y * bgW;
+      pref[0] = 0;
+      for (let x = 0; x < bgW; x++) pref[x + 1] = pref[x] + env[rowOff + x];
+      for (let x = 0; x < bgW; x++) {
+        const a = Math.max(0, x - rBlur);
+        const b = Math.min(bgW, x + rBlur + 1);
+        tmpM[rowOff + x] = (pref[b] - pref[a]) / (b - a);
+      }
+    }
+    for (let x = 0; x < bgW; x++) {
+      pref[0] = 0;
+      for (let y = 0; y < bgH; y++) pref[y + 1] = pref[y] + tmpM[y * bgW + x];
+      for (let y = 0; y < bgH; y++) {
+        const a = Math.max(0, y - rBlur);
+        const b = Math.min(bgH, y + rBlur + 1);
+        bgField[y * bgW + x] = (pref[b] - pref[a]) / (b - a);
+      }
+    }
+
+    const sampleBg = (x, y) => {
+      const fx = Math.max(0, Math.min(bgW - 1, ((x + 0.5) / imgW) * bgW - 0.5));
+      const fy = Math.max(0, Math.min(bgH - 1, ((y + 0.5) / imgH) * bgH - 0.5));
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const x1 = Math.min(bgW - 1, x0 + 1), y1 = Math.min(bgH - 1, y0 + 1);
+      const tx = fx - x0, ty = fy - y0;
+      const v00 = bgField[y0 * bgW + x0];
+      const v10 = bgField[y0 * bgW + x1];
+      const v01 = bgField[y1 * bgW + x0];
+      const v11 = bgField[y1 * bgW + x1];
+      return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+    };
+
+    // Sample the quad interior to compute global paper floor (prevents hollowing large solid blocks)
+    // and normalized dynamic range for guarded percentile contrast stretch
+    const gridN = 40;
+    const rawQuadVals = [];
+    const quadCoords = [];
+    for (let j = 0; j < gridN; j++) {
+      const v = (j + 0.5) / gridN;
+      const lx = qTL.x * (1 - v) + qBL.x * v;
+      const ly = qTL.y * (1 - v) + qBL.y * v;
+      const rx = qTR.x * (1 - v) + qBR.x * v;
+      const ry = qTR.y * (1 - v) + qBR.y * v;
+      for (let i = 0; i < gridN; i++) {
+        const u = (i + 0.5) / gridN;
+        const sx = Math.round(lx * (1 - u) + rx * u);
+        const sy = Math.round(ly * (1 - u) + ry * u);
+        const rl = rawLumAt(sx, sy);
+        rawQuadVals.push(rl);
+        quadCoords.push(sx, sy, rl);
+      }
+    }
+    rawQuadVals.sort((a, b) => a - b);
+    const globalP90 = rawQuadVals[Math.floor(rawQuadVals.length * 0.90)] || 220;
+    const globalP10 = rawQuadVals[Math.floor(rawQuadVals.length * 0.10)] || 35;
+    const bgFloor = Math.max(36, globalP90 * 0.42);
+    const bgCeil = Math.min(215, globalP10 + (255 - globalP10) * 0.55);
+
+    const normAt = (x, y, rawL) => {
+      const bg = sampleBg(x, y);
+      if (!invert) {
+        const effBg = Math.max(bg, bgFloor);
+        const v = (rawL / effBg) * 255;
+        return v > 255 ? 255 : (v < 0 ? 0 : v);
+      } else {
+        const effBg = Math.min(bg, bgCeil);
+        const span = Math.max(40, 255 - effBg);
+        const v = ((rawL - effBg) / span) * 255;
+        return v > 255 ? 255 : (v < 0 ? 0 : v);
+      }
+    };
+
+    const normVals = new Float32Array(gridN * gridN);
+    for (let k = 0; k < gridN * gridN; k++) {
+      normVals[k] = normAt(quadCoords[k * 3], quadCoords[k * 3 + 1], quadCoords[k * 3 + 2]);
+    }
+    normVals.sort();
+    const p2 = normVals[Math.floor(normVals.length * 0.005)];
+    const p98 = normVals[Math.floor(normVals.length * 0.995)];
+    const range = p98 - p2;
+
+    // Guarded stretch: only stretch when there are real marks (range >= 18) and room to enhance
+    const doStretch = (range >= 18 && range < 238);
+    const gain = doStretch ? Math.min(4.0, 255 / range) : 1.0;
+
+    return (x, y) => {
+      if (x < 0 || x >= imgW || y < 0 || y >= imgH) return invert ? 0 : 255;
+      const nVal = normAt(x, y, rawLumAt(x, y));
+      if (!doStretch) return nVal;
+      const s = (nVal - p2) * gain;
+      return s < 0 ? 0 : (s > 255 ? 255 : s);
+    };
+  }
+
   // --- Bilinear Mapping & Digitization ---
   function digitize() {
     try {
@@ -741,6 +949,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const coverage = (parseInt(digiCoverageSlider ? digiCoverageSlider.value : 40) || 40) / 100;
       const margin = (parseInt(digiMarginSlider ? digiMarginSlider.value : 18) || 18) / 100;
       const invert = Boolean(chkInvert && chkInvert.checked);
+      const autoEnhance = Boolean(chkAutoEnhance && chkAutoEnhance.checked);
 
       const offCanvas = document.createElement('canvas');
       offCanvas.width = digiImage.width;
@@ -771,11 +980,13 @@ document.addEventListener('DOMContentLoaded', () => {
         };
       };
 
-      const getLuminance = (x, y) => {
-        if (x < 0 || x >= imgW || y < 0 || y >= imgH) return 255;
-        const idx = (y * imgW + x) * 4;
-        return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
-      };
+      const getLuminance = autoEnhance
+        ? buildAutoEnhancedLuminance(pixels, imgW, imgH, qTL, qTR, qBL, qBR, invert)
+        : (x, y) => {
+            if (x < 0 || x >= imgW || y < 0 || y >= imgH) return 255;
+            const idx = (y * imgW + x) * 4;
+            return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+          };
 
       const avgCellW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y)) / cols;
       const avgCellH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y)) / rows;
@@ -792,7 +1003,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
           if (currentPatternType === 'punchcard') {
             const pt = mapUVtoXY((c + 0.5) / cols, (r + 0.5) / rows);
-            let rSum = 0, gSum = 0, bSum = 0, count = 0;
+            let lumSum = 0, count = 0;
             for (let dy = -effectiveRadius; dy <= effectiveRadius; dy++) {
               const sy = pt.y + dy;
               if (sy < 0 || sy >= imgH) continue;
@@ -800,16 +1011,13 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (dx * dx + dy * dy > effectiveRadius * effectiveRadius) continue;
                 const sx = pt.x + dx;
                 if (sx < 0 || sx >= imgW) continue;
-                const pixelIdx = (sy * imgW + sx) * 4;
-                rSum += pixels[pixelIdx];
-                gSum += pixels[pixelIdx + 1];
-                bSum += pixels[pixelIdx + 2];
+                lumSum += getLuminance(sx, sy);
                 count++;
               }
             }
             let isMarked = 0;
             if (count > 0) {
-              const gray = 0.299 * (rSum / count) + 0.587 * (gSum / count) + 0.114 * (bSum / count);
+              const gray = lumSum / count;
               isMarked = (gray < threshold) ? 1 : 0;
             }
             val = invert ? (1 - isMarked) : isMarked;
@@ -992,9 +1200,11 @@ document.addEventListener('DOMContentLoaded', () => {
       digiSensitivitySlider,
       digiCoverageSlider,
       digiMarginSlider,
+      chkAutoEnhance,
       chkInvert,
       digiFileInput,
-      btnAutoDetect
+      btnAutoDetect,
+      btnAutoTune
     ];
     elementsToDisable.forEach(el => {
       if (el) el.disabled = active;
@@ -1026,12 +1236,16 @@ document.addEventListener('DOMContentLoaded', () => {
       scanCtx.drawImage(digiImage, 0, 0, width, height);
       const rgba = scanCtx.getImageData(0, 0, width, height).data;
       const N = width * height;
+      const autoEnhance = Boolean(chkAutoEnhance && chkAutoEnhance.checked);
 
-      // 1. Extract grayscale luminance & fast 3x3 Gaussian blur
+      // 1. Extract grayscale luminance, optional auto-contrast stretch, & fast 3x3 Gaussian blur
       const gray = new Float32Array(N);
       for (let i = 0; i < N; i++) {
         const p = i * 4;
         gray[i] = 0.299 * rgba[p] + 0.587 * rgba[p + 1] + 0.114 * rgba[p + 2];
+      }
+      if (autoEnhance) {
+        autoContrastGray(gray, 4.0);
       }
 
       const smooth = new Float32Array(N);
@@ -1361,7 +1575,7 @@ document.addEventListener('DOMContentLoaded', () => {
           const v = wB * wF * (mB - mF) * (mB - mF);
           if (v > maxVar) { maxVar = v; otsuT = t; }
         }
-        const thresh = Math.max(18, Math.round(bgMad * 2.2), Math.min(otsuT, 110));
+        const thresh = Math.max(18, Math.round(bgMad * 2.6), Math.min(Math.round(otsuT * 0.65), 90));
 
         // Build foreground mask
         const mask = new Uint8Array(N);
@@ -1687,6 +1901,9 @@ document.addEventListener('DOMContentLoaded', () => {
         for (let i = 0; i < hiW * hiH; i++) {
           const p = i * 4;
           hiGray[i] = 0.299 * hiRgba[p] + 0.587 * hiRgba[p + 1] + 0.114 * hiRgba[p + 2];
+        }
+        if (autoEnhance) {
+          autoContrastGray(hiGray, 4.0);
         }
         return { hiGray, hiW, hiH };
       };
@@ -2393,6 +2610,256 @@ document.addEventListener('DOMContentLoaded', () => {
         clearHistory();
       }
       detectCorners();
+    });
+  }
+
+  // --- Auto-Adjust Sliders (Mode-Specific Otsu & Cell Geometry Tuning) ---
+  function autoAdjustSliders() {
+    if (!digiImage || !digiHandles || digiHandles.length !== 4) return;
+
+    try {
+      const cols = Math.max(1, parseInt(digiColsInput.value) || 24);
+      const rows = Math.max(1, parseInt(digiRowsInput.value) || 60);
+      const invert = Boolean(chkInvert && chkInvert.checked);
+      const autoEnhance = Boolean(chkAutoEnhance && chkAutoEnhance.checked);
+
+      const offCanvas = document.createElement('canvas');
+      offCanvas.width = digiImage.width;
+      offCanvas.height = digiImage.height;
+      const offCtx = offCanvas.getContext('2d');
+      offCtx.drawImage(digiImage, 0, 0);
+      const pixels = offCtx.getImageData(0, 0, offCanvas.width, offCanvas.height).data;
+      const imgW = digiImage.width;
+      const imgH = digiImage.height;
+
+      const scaleX = imgW / canvasDigiSource.width;
+      const scaleY = imgH / canvasDigiSource.height;
+      const qTL = { x: digiHandles[0].x * scaleX, y: digiHandles[0].y * scaleY };
+      const qTR = { x: digiHandles[1].x * scaleX, y: digiHandles[1].y * scaleY };
+      const qBL = { x: digiHandles[2].x * scaleX, y: digiHandles[2].y * scaleY };
+      const qBR = { x: digiHandles[3].x * scaleX, y: digiHandles[3].y * scaleY };
+
+      const mapUVtoXY = (u, v) => {
+        const topX = qTL.x * (1 - u) + qTR.x * u;
+        const topY = qTL.y * (1 - u) + qTR.y * u;
+        const botX = qBL.x * (1 - u) + qBR.x * u;
+        const botY = qBL.y * (1 - u) + qBR.y * u;
+        return {
+          x: Math.round(topX * (1 - v) + botX * v),
+          y: Math.round(topY * (1 - v) + botY * v)
+        };
+      };
+
+      const getLuminance = autoEnhance
+        ? buildAutoEnhancedLuminance(pixels, imgW, imgH, qTL, qTR, qBL, qBR, invert)
+        : (x, y) => {
+            if (x < 0 || x >= imgW || y < 0 || y >= imgH) return 255;
+            const idx = (y * imgW + x) * 4;
+            return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
+          };
+
+      const avgCellW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y)) / cols;
+      const avgCellH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y)) / rows;
+      const minCellPx = Math.max(1, Math.min(avgCellW, avgCellH));
+
+      // Helper: plateau-midpoint 1D Otsu on integer values in [0..bins-1]
+      const otsuThreshold = (values, bins, minSpan, fallback, clampLo, clampHi) => {
+        const n = values.length;
+        if (n < 8) return fallback;
+        const hist = new Uint32Array(bins);
+        for (let i = 0; i < n; i++) {
+          const b = Math.max(0, Math.min(bins - 1, Math.round(values[i])));
+          hist[b]++;
+        }
+        // Check spread (p1..p99) so uniform/blank cards don't split on tiny noise
+        const loNeed = Math.max(1, Math.floor(n * 0.01));
+        const hiNeed = Math.max(loNeed + 1, Math.floor(n * 0.99));
+        let acc = 0, pLo = 0, pHi = bins - 1;
+        for (let b = 0; b < bins; b++) { acc += hist[b]; if (acc >= loNeed) { pLo = b; break; } }
+        acc = 0;
+        for (let b = 0; b < bins; b++) { acc += hist[b]; if (acc >= hiNeed) { pHi = b; break; } }
+        if (pHi - pLo < minSpan) return fallback;
+
+        let totalSum = 0;
+        for (let b = 0; b < bins; b++) totalSum += b * hist[b];
+
+        const vars = new Float64Array(bins);
+        let sumB = 0, wB = 0, maxVar = 0;
+        for (let b = 0; b < bins; b++) {
+          wB += hist[b];
+          if (wB === 0) continue;
+          const wF = n - wB;
+          if (wF === 0) break;
+          sumB += b * hist[b];
+          const mB = sumB / wB;
+          const mF = (totalSum - sumB) / wF;
+          const v = wB * wF * (mB - mF) * (mB - mF);
+          vars[b] = v;
+          if (v > maxVar) maxVar = v;
+        }
+        if (maxVar <= 0) return fallback;
+
+        let bestLo = -1, bestHi = -1;
+        const cut = maxVar * 0.996;
+        for (let b = 0; b < bins; b++) {
+          if (vars[b] >= cut) {
+            if (bestLo === -1) bestLo = b;
+            bestHi = b;
+          }
+        }
+        const mid = Math.round(0.5 * (bestLo + bestHi));
+        return Math.max(clampLo, Math.min(clampHi, mid));
+      };
+
+      const setSlider = (slider, labelEl, val, suffix = '') => {
+        if (!slider) return;
+        const lo = parseInt(slider.min);
+        const hi = parseInt(slider.max);
+        const clamped = Math.max(lo, Math.min(hi, Math.round(val)));
+        slider.value = clamped;
+        if (labelEl) labelEl.textContent = clamped + suffix;
+        return clamped;
+      };
+
+      let summary = '';
+
+      if (currentPatternType === 'punchcard') {
+        const optRadius = Math.max(1, Math.min(8, Math.round(minCellPx * 0.18)));
+        const rStep = Math.max(1, Math.floor(rows / 80));
+        const cStep = Math.max(1, Math.floor(cols / 80));
+        const cellMeans = [];
+
+        for (let r = 0; r < rows; r += rStep) {
+          for (let c = 0; c < cols; c += cStep) {
+            const pt = mapUVtoXY((c + 0.5) / cols, (r + 0.5) / rows);
+            let sum = 0, cnt = 0;
+            for (let dy = -optRadius; dy <= optRadius; dy++) {
+              const sy = pt.y + dy;
+              if (sy < 0 || sy >= imgH) continue;
+              for (let dx = -optRadius; dx <= optRadius; dx++) {
+                if (dx * dx + dy * dy > optRadius * optRadius) continue;
+                const sx = pt.x + dx;
+                if (sx < 0 || sx >= imgW) continue;
+                sum += getLuminance(sx, sy);
+                cnt++;
+              }
+            }
+            if (cnt > 0) cellMeans.push(sum / cnt);
+          }
+        }
+
+        const optThresh = otsuThreshold(cellMeans, 256, 20, 128, 35, 225);
+        const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
+        const rVal = setSlider(digiRadiusSlider, digiRadiusVal, optRadius, 'px');
+        summary = `Threshold ${tVal} · Width ${rVal}px`;
+      } else if (currentPatternType === 'cross_stitch') {
+        const optMarginPct = Math.max(16, Math.min(28, Math.round((1.35 / Math.max(2, minCellPx)) * 100)));
+        const marginF = optMarginPct / 100;
+        const rStep = Math.max(1, Math.floor(rows / 45));
+        const cStep = Math.max(1, Math.floor(cols / 45));
+        const interiorLums = [];
+        const cellPatches = [];
+        const steps = 5;
+
+        for (let r = 0; r < rows; r += rStep) {
+          for (let c = 0; c < cols; c += cStep) {
+            const u0 = (c + marginF) / cols;
+            const u1 = (c + 1 - marginF) / cols;
+            const v0 = (r + marginF) / rows;
+            const v1 = (r + 1 - marginF) / rows;
+            const patch = [];
+            for (let j = 0; j < steps; j++) {
+              const vs = v0 + (v1 - v0) * (j / (steps - 1));
+              for (let i = 0; i < steps; i++) {
+                const us = u0 + (u1 - u0) * (i / (steps - 1));
+                const pt = mapUVtoXY(us, vs);
+                const lum = getLuminance(pt.x, pt.y);
+                interiorLums.push(lum);
+                patch.push(lum);
+              }
+            }
+            cellPatches.push(patch);
+          }
+        }
+
+        const optThresh = otsuThreshold(interiorLums, 256, 22, 128, 40, 220);
+
+        // Estimate mark stroke sensitivity from per-cell dark fraction at optThresh
+        const strokePcts = [];
+        for (const patch of cellPatches) {
+          let dark = 0;
+          for (let k = 0; k < patch.length; k++) {
+            if (invert ? (patch[k] > optThresh) : (patch[k] < optThresh)) dark++;
+          }
+          strokePcts.push((dark / patch.length) * 100);
+        }
+        const optSens = otsuThreshold(strokePcts, 101, 16, 15, 10, 32);
+
+        const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
+        const sVal = setSlider(digiSensitivitySlider, digiSensitivityVal, optSens, '%');
+        const mVal = setSlider(digiMarginSlider, digiMarginVal, optMarginPct, '%');
+        summary = `Threshold ${tVal} · Sensitivity ${sVal}% · Margin ${mVal}%`;
+      } else {
+        // Crochet Filet
+        const optMarginPct = Math.max(16, Math.min(28, Math.round((1.35 / Math.max(2, minCellPx)) * 100)));
+        const marginF = optMarginPct / 100;
+        const rStep = Math.max(1, Math.floor(rows / 45));
+        const cStep = Math.max(1, Math.floor(cols / 45));
+        const interiorLums = [];
+        const cellPatches = [];
+        const steps = 5;
+
+        for (let r = 0; r < rows; r += rStep) {
+          for (let c = 0; c < cols; c += cStep) {
+            const u0 = (c + marginF) / cols;
+            const u1 = (c + 1 - marginF) / cols;
+            const v0 = (r + marginF) / rows;
+            const v1 = (r + 1 - marginF) / rows;
+            const patch = [];
+            for (let j = 0; j < steps; j++) {
+              const vs = v0 + (v1 - v0) * (j / (steps - 1));
+              for (let i = 0; i < steps; i++) {
+                const us = u0 + (u1 - u0) * (i / (steps - 1));
+                const pt = mapUVtoXY(us, vs);
+                const lum = getLuminance(pt.x, pt.y);
+                interiorLums.push(lum);
+                patch.push(lum);
+              }
+            }
+            cellPatches.push(patch);
+          }
+        }
+
+        const optThresh = otsuThreshold(interiorLums, 256, 22, 128, 40, 220);
+
+        const fillPcts = [];
+        for (const patch of cellPatches) {
+          let dark = 0;
+          for (let k = 0; k < patch.length; k++) {
+            if (invert ? (patch[k] > optThresh) : (patch[k] < optThresh)) dark++;
+          }
+          fillPcts.push((dark / patch.length) * 100);
+        }
+        const optCov = otsuThreshold(fillPcts, 101, 25, 40, 25, 65);
+
+        const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
+        const cVal = setSlider(digiCoverageSlider, digiCoverageVal, optCov, '%');
+        const mVal = setSlider(digiMarginSlider, digiMarginVal, optMarginPct, '%');
+        summary = `Threshold ${tVal} · Coverage ${cVal}% · Margin ${mVal}%`;
+      }
+
+      digitize();
+      showToast(`Auto-adjusted (${summary})`, 'success');
+    } catch (err) {
+      console.error('Auto-adjust error:', err);
+      showToast('Could not auto-adjust sliders', 'error');
+    }
+  }
+
+  if (btnAutoTune) {
+    btnAutoTune.addEventListener('click', () => {
+      if (isEdited) return;
+      autoAdjustSliders();
     });
   }
 

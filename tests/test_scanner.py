@@ -302,6 +302,52 @@ def make_dense_fine_grid_89x149(out_dir: str):
     return ("Dense Fine-Grid Chart (89x149)", "cross_stitch", path, (89, 149))
 
 
+def make_low_contrast_card(out_dir: str):
+    """Dim, hazy low-contrast punchcard (desk=72, card=138, holes=98 -> range only 66)."""
+    W, H = 560, 760
+    img = Image.new("RGB", (W, H), (72, 74, 78))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 120, 80, 440, 680  # 320 x 600 -> 16x24
+    draw.rectangle([x0, y0, x1, y1], fill=(138, 136, 132))
+    cols, rows = 16, 24
+    for r in range(rows):
+        for c in range(cols):
+            if (r + c) % 4 == 0:
+                cx = x0 + (c + 0.5) * (x1 - x0) / cols
+                cy = y0 + (r + 0.5) * (y1 - y0) / rows
+                draw.ellipse([cx - 5, cy - 5, cx + 5, cy + 5], fill=(98, 96, 94))
+    path = os.path.join(out_dir, "case11_low_contrast_16x24.png")
+    img.save(path)
+    return ("Low-Contrast Hazy Card (16x24)", "punchcard", path, (16, 24))
+
+
+def make_extreme_shadow_card(out_dir: str):
+    """Heavy directional shadow crossing threshold 128 (left paper=245, right paper=95)."""
+    W, H = 600, 600
+    img = Image.new("RGB", (W, H), (30, 34, 40))
+    draw = ImageDraw.Draw(img)
+    x0, y0, x1, y1 = 100, 100, 500, 500  # 400 x 400 -> 16x16
+    draw.rectangle([x0, y0, x1, y1], fill=(245, 242, 236))
+    cols, rows = 16, 16
+    for r in range(rows):
+        for c in range(cols):
+            if (r + c) % 4 == 0:
+                cx = x0 + (c + 0.5) * (x1 - x0) / cols
+                cy = y0 + (r + 0.5) * (y1 - y0) / rows
+                draw.ellipse([cx - 6, cy - 6, cx + 6, cy + 6], fill=(55, 55, 58))
+    px = img.load()
+    for y in range(H):
+        for x in range(W):
+            # Smooth strong shadow dropping from 1.0 on left to 0.38 on right
+            t = max(0.0, min(1.0, (x - x0) / (x1 - x0)))
+            shade = 1.0 - 0.62 * t
+            r, g, b = px[x, y]
+            px[x, y] = (int(r * shade), int(g * shade), int(b * shade))
+    path = os.path.join(out_dir, "case12_extreme_shadow_16x16.png")
+    img.save(path)
+    return ("Extreme Shadow Card (16x16)", "punchcard", path, (16, 16))
+
+
 # ---------------------------------------------------------------------------
 # Local HTTP Server Helper
 # ---------------------------------------------------------------------------
@@ -367,6 +413,8 @@ def run_suite():
                 make_major10_cross_stitch(tmp_dir),
                 make_rect_gauge_card(tmp_dir),
                 make_dense_fine_grid_89x149(tmp_dir),
+                make_low_contrast_card(tmp_dir),
+                make_extreme_shadow_card(tmp_dir),
             ]
 
             with sync_playwright() as p:
@@ -377,7 +425,7 @@ def run_suite():
 
                 page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
 
-                # 1. Auto-detect + grid dimension estimation across all 10 cases
+                # 1. Auto-detect + grid dimension estimation across all 12 cases
                 for name, ptype, path, (exp_cols, exp_rows) in cases:
                     page.fill("#digi-cols", "99")
                     page.fill("#digi-rows", "99")
@@ -393,7 +441,39 @@ def run_suite():
                     if not ok:
                         failures.append(f"{name}: expected {exp_cols}x{exp_rows}, got {got_cols}x{got_rows}")
 
-                # Also check Punchcard mode on Case 10 (dense fine grid)
+                # Verify Auto-Enhance Contrast cleanly recovers the 25% pattern on the extreme shadow card (Case 12)
+                # whereas disabling it turns the shadowed right half solid black (>55% dark pixels)
+                def preview_dark_ratio(cols_n, rows_n):
+                    return page.evaluate("""([cn, rn]) => {
+                        const c = document.getElementById('canvas-digitizer-preview');
+                        const ctx = c.getContext('2d');
+                        const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                        let dark = 0;
+                        for (let r = 0; r < rn; r++) {
+                            const py = Math.min(c.height - 1, Math.floor(((r + 0.5) / rn) * c.height));
+                            for (let col = 0; col < cn; col++) {
+                                const px = Math.min(c.width - 1, Math.floor(((col + 0.5) / cn) * c.width));
+                                const idx = (py * c.width + px) * 4;
+                                if (d[idx] < 60 && d[idx + 1] < 60 && d[idx + 2] < 60) dark++;
+                            }
+                        }
+                        return dark / (cn * rn);
+                    }""", [cols_n, rows_n])
+
+                ratio_enhanced = preview_dark_ratio(16, 16)
+                page.uncheck("#chk-auto-enhance")
+                page.wait_for_timeout(200)
+                ratio_raw = preview_dark_ratio(16, 16)
+                page.check("#chk-auto-enhance")
+                page.wait_for_timeout(200)
+                if 0.22 <= ratio_enhanced <= 0.28 and ratio_raw >= 0.40:
+                    print(f"[PASS] Auto-Enhance Contrast shadow recovery (enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%})")
+                else:
+                    failures.append(f"Auto-Enhance shadow recovery unexpected: enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%}")
+
+                # Also check Punchcard mode on Case 10 (dense fine grid) + Auto-Adjust Sliders
+                page.set_input_files("#digitizer-file-input", cases[9][2])
+                page.wait_for_timeout(450)
                 page.fill("#digi-cols", "24")
                 page.fill("#digi-rows", "32")
                 page.click(".pattern-type-option[data-type='punchcard']")
@@ -404,6 +484,27 @@ def run_suite():
                 print(f"[{'PASS' if ok_p else 'FAIL'}] {'Dense Fine-Grid (Punchcard mode)':34s} | GT=89x149 | GOT={got_p[0]:2d}x{got_p[1]:<3d}")
                 if not ok_p:
                     failures.append(f"Dense Fine-Grid (Punchcard mode): expected 89x149, got {got_p[0]}x{got_p[1]}")
+
+                # Test Auto-Adjust Sliders in Punchcard, Cross Stitch, and Filet modes
+                page.click("#btn-auto-tune")
+                page.wait_for_timeout(200)
+                tune_toast_p = page.inner_text("#toast .toast-message")
+                rad_val = int(page.input_value("#digi-radius-slider"))
+                assert "Auto-adjusted" in tune_toast_p and rad_val == 1, f"Unexpected punchcard auto-tune: {tune_toast_p!r}, rad={rad_val}"
+
+                page.click(".pattern-type-option[data-type='cross_stitch']")
+                page.click("#btn-auto-tune")
+                page.wait_for_timeout(200)
+                tune_toast_c = page.inner_text("#toast .toast-message")
+                margin_val = int(page.input_value("#digi-margin-slider"))
+                assert "Auto-adjusted" in tune_toast_c and margin_val >= 24, f"Unexpected cross-stitch auto-tune: {tune_toast_c!r}, margin={margin_val}"
+
+                page.click(".pattern-type-option[data-type='filet']")
+                page.click("#btn-auto-tune")
+                page.wait_for_timeout(200)
+                tune_toast_f = page.inner_text("#toast .toast-message")
+                assert "Auto-adjusted" in tune_toast_f and "Coverage" in tune_toast_f, f"Unexpected filet auto-tune: {tune_toast_f!r}"
+                print(f"[PASS] Auto-Adjust Sliders across all 3 modes ({tune_toast_p} | {tune_toast_c})")
 
                 # 2. Manual adjustment of Columns & Rows after auto-detect
                 page.fill("#digi-cols", "26")
@@ -433,6 +534,8 @@ def run_suite():
                 page.wait_for_timeout(150)
                 assert not page.is_disabled("#btn-undo-edit"), "Undo should be enabled after edit"
                 assert page.is_disabled("#digi-cols"), "Cols input should be locked in Edit Mode"
+                assert page.is_disabled("#chk-auto-enhance"), "Auto-Enhance should be locked in Edit Mode"
+                assert page.is_disabled("#btn-auto-tune"), "Auto-Adjust Sliders should be locked in Edit Mode"
                 page.click("#btn-undo-edit")
                 page.wait_for_timeout(100)
                 assert not page.is_disabled("#btn-redo-edit"), "Redo should be enabled after Undo"
@@ -441,6 +544,8 @@ def run_suite():
                 page.click("#btn-reset-scan")
                 page.wait_for_timeout(150)
                 assert not page.is_disabled("#digi-cols"), "Cols input should unlock after Reset to Scan"
+                assert not page.is_disabled("#chk-auto-enhance"), "Auto-Enhance should unlock after Reset to Scan"
+                assert not page.is_disabled("#btn-auto-tune"), "Auto-Adjust Sliders should unlock after Reset to Scan"
                 print("[PASS] Edit Mode lock, Undo/Redo, and Reset to Scan")
 
                 # 5. Theme toggle

@@ -16,9 +16,10 @@ description: Architecture, computer-vision auto-detect pipeline, UI design-syste
 
 ## Computer-Vision Pipeline (`detectCorners()` in `app.js`)
 
+0. **Auto-Enhance Contrast (`autoContrastGray`)**: When `#chk-auto-enhance` is enabled (default), stretches `p0.2..p99.8` -> `0..255` (gain capped at `4.0`, skipped if range `< 16` or `>= 238`) on both coarse `gray` and `hiGray` before corner & grid analysis.
 1. **Coarse corner detection** (`maxDimension = 480`, grayscale + 3x3 Gaussian blur):
-   - `detectCardQuad()`: Border background estimation -> exterior-border flood-fill (`isOuterBg`, critical so interior punched holes never pollute outer edge fitting) -> largest foreground component -> Andrew's monotone chain convex hull -> 4-vertex maximum-area inscribed quad -> Huber IRLS line fitting on 4 sides.
-   - `detectGridFrame()`: Sobel X/Y projections -> periodic peak clustering -> perimeter strip IRLS refinement.
+   - `detectCardQuad()`: Border background estimation -> `0.65x` shadow-safe Otsu threshold -> exterior-border flood-fill (`isOuterBg`, critical so interior punched holes never pollute outer edge fitting) -> largest foreground component -> Andrew's monotone chain convex hull -> 4-vertex maximum-area inscribed quad -> Huber IRLS line fitting on 4 sides.
+   - `detectGridFrame()`: Sobel X/Y projections -> deterministic image-scale `minGap` peak clustering -> perimeter strip IRLS refinement.
    - `detectAdaptiveMarksQuad()`: Integral-image local contrast fallback for tight crops or uneven lighting.
    - Priority order: `cross_stitch`/`filet` try Grid Frame -> Chart Contour -> Pattern Bounds; `punchcard` tries Card Contour -> Grid Frame -> Hole Cluster.
 2. **Hi-res border snapping (`refineBorderQuadOnHiRes`)**:
@@ -30,12 +31,14 @@ description: Architecture, computer-vision auto-detect pipeline, UI design-syste
      - `lineX` / `lineY`: 70th-percentile darkness across 48 orthogonal slices, high-pass filtered with a local moving average (rejects smooth shadow ramps on unlined punchcards!) and `log1p`-compressed (prevents 10-cell major gridlines from drowning out 1-cell minor lines). Searches down to `minLag = 3`.
      - `gradX` / `gradY`: Mean horizontal/vertical gradient magnitude (`minLag = 4`).
      - `markXComp` / `markYComp`: Integral-image local contrast profile with `log1p` compression (prevents multi-row Fair Isle repeating motifs from drowning out single-row pitch; `minLag = 4`).
-   - Runs detrended normalized autocorrelation (ACF), harmonic comb scoring (`k=1..4`), iterative sub-harmonic disambiguation (`div ∈ [2,3,4,5,6,8,10,12]`), multi-harmonic sub-pixel refinement (`k=2..8`), and cross-axis pitch reconciliation (reconciles larger-pitch motif multiples DOWN toward valid smaller-pitch axes, and half-cell ripples UP).
+   - Runs detrended normalized autocorrelation (ACF), harmonic comb scoring (`k=1..4`), iterative sub-harmonic disambiguation (`div ∈ [2,3,4,5,6,8,10,12]`), multi-harmonic sub-pixel refinement (`k=2..8`), and cross-axis pitch reconciliation (`ratio > 1.85` / `< 0.54`).
    - Unmistakable printed gridlines (`line` confidence >= `0.40`) take priority in all pattern modes; low-confidence or blank cards return `null` and leave `#digi-cols`/`#digi-rows` unchanged.
 
 ## Digitization Sampling (`digitize()` in `app.js`)
 
 - Samples from native full-resolution `digiImage` via bilinear UV mapping.
+- **Auto-Enhance Contrast (`buildAutoEnhancedLuminance`)**: When `#chk-auto-enhance` is enabled, estimates a smooth local paper/background illumination field via separable 1D morphological closing + box blur on a 160 px coarse grid (floored against global `p90` to avoid hollowing large solid blocks), divides out directional shadows, and applies a guarded quad `p0.5..p99.5` stretch (max gain `4.0`, skipped on blank cards with range `< 18`).
+- **Auto-Adjust Sliders (`autoAdjustSliders`)**: Triggered by `#btn-auto-tune`. Computes mode-specific optimal sliders from the current quad & grid size via plateau-midpoint 1D Otsu + cell-size geometry (`Threshold` & `Sampling Width` for Punchcard; `Threshold`, `Mark Sensitivity`, & `Border Inset Margin` for Cross Stitch; `Threshold`, `Fill Coverage`, & `Border Inset Margin` for Filet), then re-digitizes while keeping all sliders editable.
 - Fine-cell guards compute `minCellPx`:
   - `punchcard`: caps effective disk radius to `Math.min(radius, Math.max(1, Math.floor(minCellPx * 0.35)))`.
   - `cross_stitch`: guards non-zero inset margin to `Math.min(0.32, Math.max(margin, 1.35 / minCellPx))` so ~5px cells avoid sampling 1px printed gridlines.

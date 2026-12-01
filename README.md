@@ -18,6 +18,8 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
   - Automatically estimates and pre-fills **Columns** and **Rows** (handling repeating Fair Isle motifs, thick 10-cell major gridlines, rectangular stitch gauges, and dense ~5 px/cell charts), while leaving both inputs freely editable afterward.
   - Draggable perspective handles (`TL`, `TR`, `BL`, `BR`) allow manual corner fine-tuning at any time.
 - **Adaptive Image Tuning**:
+  - **Auto-Adjust Sliders**: One-click mode-aware tuning that analyzes the aligned grid (using plateau-midpoint Otsu thresholding and cell geometry) to set optimal **Threshold**, **Sampling Width** / **Mark Sensitivity** / **Fill Coverage**, and **Border Inset Margin**, while leaving all sliders manually editable.
+  - **Auto-Enhance Contrast** (enabled by default): Automatically stretches low-contrast/hazy photos for corner & grid detection and normalizes directional shadows during digitization via local background illumination estimation.
   - **Scan / Ink Darkness Threshold**, **Sampling Width** (Punchcard), **Mark Sensitivity** (Cross Stitch), **Fill Coverage** (Crochet Filet), **Border Inset Margin** (Cross Stitch & Filet), and **Invert Polarity** for light-on-dark or backlit cards.
 - **Interactive Workspace & Edit Mode**:
   - **Split / Source / Preview** view switcher with independent canvas zoom controls.
