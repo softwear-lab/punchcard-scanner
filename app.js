@@ -1664,6 +1664,335 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       // =====================================================================
+      // GRID SIZE ESTIMATION: Rectify Detected Quad & Estimate (Cols, Rows)
+      // =====================================================================
+      const estimateGridDimensions = (quad) => {
+        const [qTL, qTR, qBL, qBR] = quad;
+        const avgW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y));
+        const avgH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y));
+        if (avgW < 24 || avgH < 24) return null;
+
+        // Rectify quad into an orthogonal grayscale patch (up to 480px on longest side)
+        const targetMax = 480;
+        const warpScale = Math.min(targetMax / Math.max(avgW, avgH), 2.0);
+        const warpW = Math.max(48, Math.round(avgW * warpScale));
+        const warpH = Math.max(48, Math.round(avgH * warpScale));
+        const rect = new Float32Array(warpW * warpH);
+
+        const sampleGrayBilinear = (fx, fy) => {
+          const x0 = Math.max(0, Math.min(width - 1, Math.floor(fx)));
+          const y0 = Math.max(0, Math.min(height - 1, Math.floor(fy)));
+          const x1 = Math.min(width - 1, x0 + 1);
+          const y1 = Math.min(height - 1, y0 + 1);
+          const tx = Math.max(0, Math.min(1, fx - x0));
+          const ty = Math.max(0, Math.min(1, fy - y0));
+          const v00 = gray[y0 * width + x0];
+          const v10 = gray[y0 * width + x1];
+          const v01 = gray[y1 * width + x0];
+          const v11 = gray[y1 * width + x1];
+          return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+        };
+
+        for (let y = 0; y < warpH; y++) {
+          const v = (y + 0.5) / warpH;
+          const lx = qTL.x * (1 - v) + qBL.x * v;
+          const ly = qTL.y * (1 - v) + qBL.y * v;
+          const rx = qTR.x * (1 - v) + qBR.x * v;
+          const ry = qTR.y * (1 - v) + qBR.y * v;
+          const rowOff = y * warpW;
+          for (let x = 0; x < warpW; x++) {
+            const u = (x + 0.5) / warpW;
+            rect[rowOff + x] = sampleGrayBilinear(lx * (1 - u) + rx * u, ly * (1 - u) + ry * u);
+          }
+        }
+
+        // Build 1D gradient profiles (for gridlines) & local-contrast mark profiles (for holes/dots)
+        const gradX = new Float64Array(warpW);
+        const gradY = new Float64Array(warpH);
+        const yPad = Math.max(2, Math.floor(warpH * 0.04));
+        const xPad = Math.max(2, Math.floor(warpW * 0.04));
+
+        for (let y = yPad; y < warpH - yPad; y++) {
+          const r = y * warpW;
+          for (let x = 1; x < warpW - 1; x++) {
+            gradX[x] += Math.abs(rect[r + x + 1] - rect[r + x - 1]);
+          }
+        }
+        for (let x = xPad; x < warpW - xPad; x++) {
+          for (let y = 1; y < warpH - 1; y++) {
+            gradY[y] += Math.abs(rect[(y + 1) * warpW + x] - rect[(y - 1) * warpW + x]);
+          }
+        }
+
+        // Integral image of rectified patch for adaptive hole/mark contrast profile
+        const rw = warpW + 1;
+        const rInt = new Float64Array(rw * (warpH + 1));
+        for (let y = 0; y < warpH; y++) {
+          let rs = 0;
+          const rOff = y * warpW;
+          const iPrev = y * rw;
+          const iCur = (y + 1) * rw;
+          for (let x = 0; x < warpW; x++) {
+            rs += rect[rOff + x];
+            rInt[iCur + x + 1] = rInt[iPrev + x + 1] + rs;
+          }
+        }
+
+        const markX = new Float64Array(warpW);
+        const markY = new Float64Array(warpH);
+        const locWin = Math.max(5, Math.min(18, Math.round(Math.min(warpW, warpH) * 0.05)));
+        const invert = Boolean(chkInvert && chkInvert.checked);
+
+        for (let y = 1; y < warpH - 1; y++) {
+          const y0 = Math.max(0, y - locWin);
+          const y1 = Math.min(warpH, y + locWin + 1);
+          const rOff = y * warpW;
+          for (let x = 1; x < warpW - 1; x++) {
+            const x0 = Math.max(0, x - locWin);
+            const x1 = Math.min(warpW, x + locWin + 1);
+            const lm = (rInt[y1 * rw + x1] - rInt[y0 * rw + x1] - rInt[y1 * rw + x0] + rInt[y0 * rw + x0]) / ((x1 - x0) * (y1 - y0));
+            const diff = invert ? (rect[rOff + x] - lm) : (lm - rect[rOff + x]);
+            if (diff > 16) {
+              markX[x] += diff;
+              markY[y] += diff;
+            }
+          }
+        }
+
+        // Soft log dynamic-range compression on mark profiles so rows/cols with few holes
+        // contribute nearly equal pulse height to dense motif bands (prevents Fair Isle
+        // multi-row repeats from drowning out the single-row pitch in autocorrelation).
+        const compressProfile = (arr) => {
+          const sorted = Array.from(arr).sort((a, b) => a - b);
+          const p95 = sorted[Math.floor(sorted.length * 0.95)] || 0;
+          if (p95 <= 1) return arr;
+          const scale = Math.max(120, p95 * 0.12);
+          const out = new Float64Array(arr.length);
+          for (let i = 0; i < arr.length; i++) {
+            out[i] = Math.log1p(arr[i] / scale);
+          }
+          return out;
+        };
+        const markXComp = compressProfile(markX);
+        const markYComp = compressProfile(markY);
+
+        // Estimate fundamental period & cell count on a 1D periodic signal via detrended ACF + harmonic comb
+        const estimateAxis = (sig, minCells, maxCells) => {
+          const L = sig.length;
+          if (L < 32) return null;
+
+          // Trim 2px at each end to avoid border edge artifacts
+          const trim = Math.min(3, Math.floor(L * 0.02));
+          const n = L - trim * 2;
+          if (n < 24) return null;
+
+          // Detrend using moving average window (~L/5) so large motifs/shadows don't skew ACF
+          const winR = Math.max(6, Math.floor(n / 10));
+          const prefix = new Float64Array(n + 1);
+          for (let i = 0; i < n; i++) prefix[i + 1] = prefix[i] + sig[i + trim];
+
+          const d = new Float64Array(n);
+          let mean = 0;
+          for (let i = 0; i < n; i++) {
+            const a = Math.max(0, i - winR);
+            const b = Math.min(n, i + winR + 1);
+            d[i] = sig[i + trim] - (prefix[b] - prefix[a]) / (b - a);
+            mean += d[i];
+          }
+          mean /= n;
+
+          let energy = 0;
+          for (let i = 0; i < n; i++) {
+            d[i] -= mean;
+            energy += d[i] * d[i];
+          }
+          if (energy < 1e-6) return null;
+
+          const minLag = Math.max(4, Math.floor(L / maxCells));
+          const maxLag = Math.min(Math.floor(L / minCells), Math.floor(n * 0.48));
+          if (maxLag <= minLag + 2) return null;
+
+          // Normalized autocorrelation with overlap compensation
+          const acf = new Float64Array(maxLag + 2);
+          for (let lag = 0; lag <= maxLag + 1; lag++) {
+            let s = 0, e1 = 0, e2 = 0;
+            const limit = n - lag;
+            for (let i = 0; i < limit; i++) {
+              const v1 = d[i];
+              const v2 = d[i + lag];
+              s += v1 * v2;
+              e1 += v1 * v1;
+              e2 += v2 * v2;
+            }
+            const denom = Math.sqrt(e1 * e2);
+            acf[lag] = denom > 1e-6 ? (s / denom) : 0;
+          }
+
+          // Helper: parabolic sub-pixel peak position around integer lag
+          const refinePeak = (lag) => {
+            if (lag <= 1 || lag >= maxLag) return lag;
+            const y0 = acf[lag - 1], y1 = acf[lag], y2 = acf[lag + 1];
+            const denom = (y0 - 2 * y1 + y2);
+            if (Math.abs(denom) < 1e-6) return lag;
+            const delta = 0.5 * (y0 - y2) / denom;
+            return lag + Math.max(-0.5, Math.min(0.5, delta));
+          };
+
+          // Collect candidate local peaks
+          const candidates = [];
+          for (let lag = minLag; lag <= maxLag; lag++) {
+            if (acf[lag] >= 0.18 && acf[lag] >= acf[lag - 1] && acf[lag] >= acf[lag + 1]) {
+              // Compute harmonic comb score across multiples k = 1..4
+              let comb = 0, wSum = 0;
+              for (let k = 1; k <= 4; k++) {
+                const hLag = lag * k;
+                if (hLag > maxLag) break;
+                // Take max within +-1 around k*lag to tolerate slight rounding
+                let hVal = acf[hLag];
+                if (hLag - 1 >= minLag && acf[hLag - 1] > hVal) hVal = acf[hLag - 1];
+                if (hLag + 1 <= maxLag && acf[hLag + 1] > hVal) hVal = acf[hLag + 1];
+                const w = 1 / k;
+                comb += hVal * w;
+                wSum += w;
+              }
+              const combScore = wSum > 0 ? comb / wSum : acf[lag];
+              candidates.push({ lag, acfVal: acf[lag], combScore });
+            }
+          }
+
+          if (candidates.length === 0) return null;
+
+          // Find highest comb score candidate
+          let best = candidates[0];
+          for (const c of candidates) {
+            if (c.combScore > best.combScore) best = c;
+          }
+
+          // Iterative sub-harmonic disambiguation: prefer true single-cell period P over
+          // repeating motif periods (2P, 3P, 4P, 5P, 6P, 8P, 10P, 12P — common in Fair Isle & cross-stitch!)
+          let chosen = best;
+          let reduced = true;
+          for (let step = 0; step < 4 && reduced; step++) {
+            reduced = false;
+            for (const div of [2, 3, 4, 5, 6, 8, 10, 12]) {
+              const target = chosen.lag / div;
+              if (target < minLag) continue;
+              let subBest = null;
+              for (const c of candidates) {
+                if (Math.abs(c.lag - target) <= Math.max(1.5, target * 0.12)) {
+                  if (!subBest || c.combScore > subBest.combScore) subBest = c;
+                }
+              }
+              if (subBest && subBest.lag >= 5 && subBest.acfVal >= 0.28 && subBest.combScore >= chosen.combScore * 0.45) {
+                chosen = subBest;
+                reduced = true;
+                break;
+              }
+            }
+          }
+
+          // Multi-harmonic sub-pixel period refinement for exact integer cell count
+          const refineFromLag = (startLag, score) => {
+            const baseP = refinePeak(startLag);
+            let pSum = baseP;
+            let pWeight = 1.0;
+            for (let k = 2; k <= 6; k++) {
+              const expected = Math.round(baseP * k);
+              if (expected >= maxLag) break;
+              let localMaxLag = expected;
+              let localMaxVal = -1;
+              for (let j = Math.max(minLag, expected - 2); j <= Math.min(maxLag, expected + 2); j++) {
+                if (acf[j] > localMaxVal) {
+                  localMaxVal = acf[j];
+                  localMaxLag = j;
+                }
+              }
+              if (localMaxVal >= 0.20 && acf[localMaxLag] >= acf[localMaxLag - 1] && acf[localMaxLag] >= acf[localMaxLag + 1]) {
+                const fineHarm = refinePeak(localMaxLag) / k;
+                pSum += fineHarm * k;
+                pWeight += k;
+              }
+            }
+            const pitch = pSum / pWeight;
+            const count = Math.round(L / pitch);
+            if (count < minCells || count > maxCells) return null;
+            return { count, pitch, confidence: score, candidates, refineFromLag };
+          };
+
+          return refineFromLag(chosen.lag, chosen.combScore);
+        };
+
+        const pickBestAxis = (gradRes, markRes, preferGrid) => {
+          const minConf = 0.24;
+          const gOk = gradRes && gradRes.confidence >= minConf;
+          const mOk = markRes && markRes.confidence >= minConf;
+          if (preferGrid) {
+            if (gOk && (!mOk || gradRes.confidence >= markRes.confidence * 0.8)) return gradRes;
+            return mOk ? markRes : null;
+          } else {
+            if (mOk && (!gOk || markRes.confidence >= gradRes.confidence * 0.85)) return markRes;
+            return gOk ? gradRes : null;
+          }
+        };
+
+        const preferGrid = (currentPatternType === 'cross_stitch' || currentPatternType === 'filet');
+        const colGradEst = estimateAxis(gradX, 4, 150);
+        const colMarkEst = estimateAxis(markXComp, 4, 150);
+        const rowGradEst = estimateAxis(gradY, 4, 250);
+        const rowMarkEst = estimateAxis(markYComp, 4, 250);
+
+        let colEst = pickBestAxis(colGradEst, colMarkEst, preferGrid);
+        let rowEst = pickBestAxis(rowGradEst, rowMarkEst, preferGrid);
+
+        // Cross-axis cell aspect ratio sanity check: real grid cells are roughly 0.6x..2.0x square.
+        // Prefer reconciling a larger-pitch axis DOWN toward a valid smaller-pitch axis (>= 5.5px)
+        // when the larger axis has a real peak there (handles motif repeats like 8-row Fair Isle),
+        // otherwise reconcile the smaller axis UP (handles half-cell edge ripples).
+        const findNearCandidate = (primaryEst, altEst, refPitch, minAcf) => {
+          const searchEst = (est) => {
+            if (!est || !est.candidates) return null;
+            let bestNear = null;
+            for (const c of est.candidates) {
+              if (c.lag >= refPitch * 0.6 && c.lag <= refPitch * 1.75 && c.acfVal >= minAcf) {
+                if (!bestNear || c.combScore > bestNear.combScore) bestNear = c;
+              }
+            }
+            return bestNear ? est.refineFromLag(bestNear.lag, bestNear.combScore) : null;
+          };
+          return searchEst(primaryEst) || searchEst(altEst);
+        };
+
+        if (colEst && rowEst) {
+          const ratio = rowEst.pitch / colEst.pitch;
+          if (ratio > 2.1) {
+            // Row pitch is much larger than col pitch: check if row locked onto a motif multiple
+            const rowDown = colEst.pitch >= 5.5 ? findNearCandidate(rowEst, preferGrid ? rowMarkEst : rowGradEst, colEst.pitch, 0.24) : null;
+            if (rowDown) {
+              rowEst = rowDown;
+            } else {
+              const colUp = findNearCandidate(colEst, preferGrid ? colMarkEst : colGradEst, rowEst.pitch, 0.20);
+              if (colUp) colEst = colUp;
+            }
+          } else if (ratio < 0.48) {
+            // Col pitch is much larger than row pitch: check if col locked onto a motif multiple
+            const colDown = rowEst.pitch >= 5.5 ? findNearCandidate(colEst, preferGrid ? colMarkEst : colGradEst, rowEst.pitch, 0.24) : null;
+            if (colDown) {
+              colEst = colDown;
+            } else {
+              const rowUp = findNearCandidate(rowEst, preferGrid ? rowMarkEst : rowGradEst, colEst.pitch, 0.20);
+              if (rowUp) rowEst = rowUp;
+            }
+          }
+        }
+
+        if (!colEst && !rowEst) return null;
+        return {
+          cols: colEst ? colEst.count : null,
+          rows: rowEst ? rowEst.count : null
+        };
+      };
+
+      // =====================================================================
       // Run Strategies in Pattern-Appropriate Priority Order
       // =====================================================================
       let detected = null;
@@ -1705,9 +2034,22 @@ document.addEventListener('DOMContentLoaded', () => {
           { x: clamp((detected[2].x / width) * w, w), y: clamp((detected[2].y / height) * h, h), label: 'BL' },
           { x: clamp((detected[3].x / width) * w, w), y: clamp((detected[3].y / height) * h, h), label: 'BR' }
         ];
+
+        // Estimate and pre-fill editable Columns & Rows inside the detected quad
+        const guessedGrid = estimateGridDimensions(detected);
+        let gridNote = '';
+        if (guessedGrid) {
+          if (guessedGrid.cols && digiColsInput) digiColsInput.value = guessedGrid.cols;
+          if (guessedGrid.rows && digiRowsInput) digiRowsInput.value = guessedGrid.rows;
+          updateDimensionReadouts();
+          if (guessedGrid.cols || guessedGrid.rows) {
+            gridNote = ` · ${digiColsInput.value}×${digiRowsInput.value}`;
+          }
+        }
+
         drawDigitizerOverlay();
         digitize();
-        showToast(`Corners auto-detected (${methodLabel})`, 'success');
+        showToast(`Auto-detected (${methodLabel}${gridNote})`, 'success');
       } else {
         digiHandles = [
           { x: w * 0.12, y: h * 0.12, label: 'TL' },
