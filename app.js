@@ -689,7 +689,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const rows = parseInt(digiRowsInput.value) || 60;
     const isLight = document.documentElement.getAttribute('data-theme') === 'light';
 
-    ctx.strokeStyle = isLight ? 'rgba(9, 105, 218, 0.45)' : 'rgba(56, 189, 248, 0.4)';
+    ctx.strokeStyle = isLight ? 'rgba(200, 30, 108, 0.45)' : 'rgba(244, 114, 182, 0.4)';
     ctx.lineWidth = 1.0;
 
     for (let c = 0; c <= cols; c++) {
@@ -708,7 +708,7 @@ document.addEventListener('DOMContentLoaded', () => {
       ctx.stroke();
     }
 
-    ctx.strokeStyle = isLight ? 'rgba(207, 34, 46, 0.85)' : 'rgba(244, 63, 94, 0.85)';
+    ctx.strokeStyle = isLight ? 'rgba(220, 38, 38, 0.85)' : 'rgba(239, 68, 68, 0.85)';
     ctx.lineWidth = 2.0;
     ctx.beginPath();
     ctx.moveTo(tl.x, tl.y);
@@ -720,16 +720,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
     digiHandles.forEach((h, idx) => {
       ctx.fillStyle = activeDigiHandle === idx
-        ? (isLight ? '#cf222e' : '#f43f5e')
-        : (isLight ? '#0969da' : '#38bdf8');
-      ctx.strokeStyle = isLight ? '#ffffff' : '#0d1117';
+        ? (isLight ? '#dc2626' : '#ef4444')
+        : (isLight ? '#c81e6c' : '#f472b6');
+      ctx.strokeStyle = isLight ? '#ffffff' : '#110e12';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(h.x, h.y, 8, 0, 2 * Math.PI);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = isLight ? '#24292f' : '#f0f6fc';
+      ctx.fillStyle = isLight ? '#231c21' : '#faf5f8';
       ctx.font = 'bold 11px "JetBrains Mono", monospace';
       ctx.shadowColor = isLight ? '#ffffff' : '#000000';
       ctx.shadowBlur = 4;
