@@ -969,15 +969,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const qBL = { x: digiHandles[2].x * scaleX, y: digiHandles[2].y * scaleY };
       const qBR = { x: digiHandles[3].x * scaleX, y: digiHandles[3].y * scaleY };
 
-      const mapUVtoXY = (u, v) => {
+      const mapUVtoXYFloat = (u, v) => {
         const topX = qTL.x * (1 - u) + qTR.x * u;
         const topY = qTL.y * (1 - u) + qTR.y * u;
         const botX = qBL.x * (1 - u) + qBR.x * u;
         const botY = qBL.y * (1 - u) + qBR.y * u;
         return {
-          x: Math.round(topX * (1 - v) + botX * v),
-          y: Math.round(topY * (1 - v) + botY * v)
+          x: topX * (1 - v) + botX * v,
+          y: topY * (1 - v) + botY * v
         };
+      };
+
+      const mapUVtoXY = (u, v) => {
+        const pt = mapUVtoXYFloat(u, v);
+        return { x: Math.round(pt.x), y: Math.round(pt.y) };
       };
 
       const getLuminance = autoEnhance
@@ -988,11 +993,27 @@ document.addEventListener('DOMContentLoaded', () => {
             return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
           };
 
+      const getLuminanceBilinear = (fx, fy) => {
+        const x0 = Math.max(0, Math.min(imgW - 1, Math.floor(fx)));
+        const y0 = Math.max(0, Math.min(imgH - 1, Math.floor(fy)));
+        const x1 = Math.min(imgW - 1, x0 + 1);
+        const y1 = Math.min(imgH - 1, y0 + 1);
+        const tx = Math.max(0, Math.min(1, fx - x0));
+        const ty = Math.max(0, Math.min(1, fy - y0));
+        const v00 = getLuminance(x0, y0);
+        const v10 = getLuminance(x1, y0);
+        const v01 = getLuminance(x0, y1);
+        const v11 = getLuminance(x1, y1);
+        return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+      };
+
       const avgCellW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y)) / cols;
       const avgCellH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y)) / rows;
       const minCellPx = Math.max(1, Math.min(avgCellW, avgCellH));
       const effectiveRadius = Math.min(radius, Math.max(1, Math.floor(minCellPx * 0.35)));
       const effectiveMargin = margin > 0 ? Math.min(0.32, Math.max(margin, 1.35 / minCellPx)) : 0;
+      const filetEffMargin = margin > 0 ? Math.max(margin, Math.min(0.40, 0.72 / minCellPx)) : 0;
+      const filetSteps = minCellPx < 3.0 ? 3 : 7;
 
       digitizedGrid = [];
 
@@ -1053,20 +1074,20 @@ document.addEventListener('DOMContentLoaded', () => {
                    diagRatio >= Math.max(0.24, sensitivity * 1.4) ||
                    plusRatio >= Math.max(0.24, sensitivity * 1.4)) ? 1 : 0;
           } else if (currentPatternType === 'filet') {
-            const u0 = (c + margin) / cols;
-            const u1 = (c + 1 - margin) / cols;
-            const v0 = (r + margin) / rows;
-            const v1 = (r + 1 - margin) / rows;
+            const u0 = (c + filetEffMargin) / cols;
+            const u1 = (c + 1 - filetEffMargin) / cols;
+            const v0 = (r + filetEffMargin) / rows;
+            const v1 = (r + 1 - filetEffMargin) / rows;
             let darkPoints = 0;
-            const steps = 7;
+            const steps = filetSteps;
             const totalSamples = steps * steps;
 
             for (let j = 0; j < steps; j++) {
               const vSample = v0 + (v1 - v0) * (j / (steps - 1));
               for (let i = 0; i < steps; i++) {
                 const uSample = u0 + (u1 - u0) * (i / (steps - 1));
-                const pt = mapUVtoXY(uSample, vSample);
-                const lum = getLuminance(pt.x, pt.y);
+                const pt = mapUVtoXYFloat(uSample, vSample);
+                const lum = getLuminanceBilinear(pt.x, pt.y);
                 if (invert ? (lum > threshold) : (lum < threshold)) darkPoints++;
               }
             }
@@ -2048,7 +2069,8 @@ document.addEventListener('DOMContentLoaded', () => {
             const isHeaderBar = (ch < roiH * 0.045 && cw > ch * 4 && gapY > roiH * 0.06 && c.area < totalValidArea * 0.08);
             const isSideLabel = (cw < roiW * 0.045 && ch > cw * 4 && gapX > roiW * 0.06 && c.area < totalValidArea * 0.08);
             const isIsolatedFooterBox = (c.area < totalValidArea * 0.02 && (gapY > roiH * 0.05 || gapX > roiW * 0.05) && ch < roiH * 0.04);
-            if (isHeaderBar || isSideLabel || isIsolatedFooterBox) continue;
+            const isCornerLabel = (c.area < totalValidArea * 0.005 && gapX > 4 && gapY > 4 && Math.max(cw, ch) < Math.min(roiW, roiH) * 0.12);
+            if (isHeaderBar || isSideLabel || isIsolatedFooterBox || isCornerLabel) continue;
             used[i] = 1;
             if (c.minX < coreMinX) coreMinX = c.minX;
             if (c.maxX > coreMaxX) coreMaxX = c.maxX;
@@ -2115,9 +2137,11 @@ document.addEventListener('DOMContentLoaded', () => {
           if (v < vMin) vMin = v;
           if (v > vMax) vMax = v;
         }
-        // Account for 1px pixel footprint (+0.5 outward on max side)
-        uMax += 1;
-        vMax += 1;
+        // Account for 1px pixel footprint symmetrically around integer pixel centers
+        uMin -= 0.5;
+        uMax += 0.5;
+        vMin -= 0.5;
+        vMax += 0.5;
 
         const toXY = (u, v) => ({
           x: Math.max(0, Math.min(width - 1, u * cosA - v * sinA)),
@@ -2287,6 +2311,116 @@ document.addEventListener('DOMContentLoaded', () => {
         // Ensure refinement didn't jump wildly away from initial quad
         for (let i = 0; i < 4; i++) {
           if (Math.hypot(refined[i].x - hiQuad[i].x, refined[i].y - hiQuad[i].y) > 14) {
+            return hiQuad;
+          }
+        }
+        return refined;
+      };
+
+      // Snap gridless filet pattern outer edges to the outermost 50% step-edge transition
+      // (preserves full 1-cell solid outer borders while achieving ~0.05px alignment on ultra-fine grids).
+      const refineFiletOuterQuadOnHiRes = (hiQuad, hiGray, hiW, hiH) => {
+        const invert = Boolean(chkInvert && chkInvert.checked);
+        const cx = 0.25 * (hiQuad[0].x + hiQuad[1].x + hiQuad[2].x + hiQuad[3].x);
+        const cy = 0.25 * (hiQuad[0].y + hiQuad[1].y + hiQuad[2].y + hiQuad[3].y);
+        const edgeDefs = [
+          [hiQuad[0], hiQuad[1]], // top
+          [hiQuad[1], hiQuad[3]], // right
+          [hiQuad[3], hiQuad[2]], // bottom
+          [hiQuad[2], hiQuad[0]]  // left
+        ];
+
+        const fittedLines = [];
+        let refinedEdges = 0;
+        for (let e = 0; e < 4; e++) {
+          const A = edgeDefs[e][0];
+          const B = edgeDefs[e][1];
+          const dx = B.x - A.x;
+          const dy = B.y - A.y;
+          const len = Math.hypot(dx, dy);
+          if (len < 40) return hiQuad;
+
+          // Unit inward normal pointing toward quad centroid
+          let nx = -dy / len;
+          let ny = dx / len;
+          const mx = 0.5 * (A.x + B.x);
+          const my = 0.5 * (A.y + B.y);
+          if ((cx - mx) * nx + (cy - my) * ny < 0) {
+            nx = -nx;
+            ny = -ny;
+          }
+
+          const numSamples = 48;
+          const pts = [];
+          const profD = [];
+          const profV = [];
+          for (let s = 0; s < numSamples; s++) {
+            const t = 0.06 + 0.88 * (s / (numSamples - 1));
+            const bx = A.x + dx * t;
+            const by = A.y + dy * t;
+            profD.length = 0;
+            profV.length = 0;
+            const extVals = [];
+            let intExtreme = invert ? -1 : 256;
+            for (let step = 0; step <= 20; step++) {
+              const d = -5.0 + step * 0.5;
+              const fx = bx + nx * d;
+              const fy = by + ny * d;
+              const v = sampleHiBilinear(hiGray, hiW, hiH, fx, fy);
+              profD.push(d);
+              profV.push(v);
+              if (d <= -2.0) extVals.push(v);
+              if (d >= 0.0 && d <= 4.5) {
+                if (invert ? (v > intExtreme) : (v < intExtreme)) intExtreme = v;
+              }
+            }
+            if (extVals.length < 3) continue;
+            extVals.sort((a, b) => a - b);
+            const extMed = extVals[Math.floor(extVals.length * 0.5)];
+            const contrast = invert ? (intExtreme - extMed) : (extMed - intExtreme);
+            if (contrast < 50) continue;
+
+            const mid = 0.5 * (extMed + intExtreme);
+            // Walk inward from d=-4.5 to find the outermost 50% step-edge crossing
+            for (let i = 1; i < profD.length; i++) {
+              if (profD[i - 1] < -4.5 || profD[i] > 4.5) continue;
+              const v0 = profV[i - 1], v1 = profV[i];
+              const crossed = invert ? (v0 <= mid && v1 > mid) : (v0 >= mid && v1 < mid);
+              if (crossed) {
+                const frac = Math.abs(v0 - mid) / Math.max(1e-6, Math.abs(v0 - v1));
+                const subD = profD[i - 1] + frac * (profD[i] - profD[i - 1]);
+                pts.push({ x: bx + nx * subD, y: by + ny * subD });
+                break;
+              }
+            }
+          }
+
+          if (pts.length >= Math.floor(numSamples * 0.45)) {
+            const line = fitLineIRLS(pts);
+            if (line) {
+              fittedLines.push(line);
+              refinedEdges++;
+              continue;
+            }
+          }
+          // Sparse edge (e.g. decorative medallion): keep original edge line unchanged
+          const origLine = fitLineIRLS([A, B]);
+          if (!origLine) return hiQuad;
+          fittedLines.push(origLine);
+        }
+
+        if (refinedEdges === 0) return hiQuad;
+        const refined = [
+          intersectLines(fittedLines[3], fittedLines[0]), // TL
+          intersectLines(fittedLines[0], fittedLines[1]), // TR
+          intersectLines(fittedLines[2], fittedLines[3]), // BL
+          intersectLines(fittedLines[1], fittedLines[2])  // BR
+        ];
+        if (!refined.every(p => p && p.x >= 0 && p.x <= hiW - 1 && p.y >= 0 && p.y <= hiH - 1)) {
+          return hiQuad;
+        }
+        for (let i = 0; i < 4; i++) {
+          if (Math.hypot(refined[i].x - hiQuad[i].x, refined[i].y - hiQuad[i].y) > 6) {
             return hiQuad;
           }
         }
@@ -2740,8 +2874,8 @@ document.addEventListener('DOMContentLoaded', () => {
             return latU || latP;
           };
 
-          let colLat = pickLattice(edgeX, posEdgeX, warpW, 4, 150);
-          let rowLat = pickLattice(edgeY, posEdgeY, warpH, 4, 200);
+          let colLat = pickLattice(edgeX, posEdgeX, warpW, 4, 200);
+          let rowLat = pickLattice(edgeY, posEdgeY, warpH, 4, 350);
 
           // Cross-axis cell aspect reconciliation for lattice candidates
           if (colLat && rowLat) {
@@ -2757,7 +2891,245 @@ document.addEventListener('DOMContentLoaded', () => {
           return { colLat, rowLat };
         };
 
+        // Native-resolution spectral estimator for ultra-fine gridless Crochet Filet charts
+        // (~1.45..6.5 px/cell native, including sub-2px Nyquist-aliased patterns like 164x249 tapestries).
+        // Uses 1.0x nearest-neighbor |grad| DFT + 2-cell alternating intensity DFT (C/2) +
+        // bilinear cell-center bimodal sharpness to disambiguate Nyquist mirrors and lock exact integer counts.
+        const estimateFiletUltraFineSpectrum = () => {
+          const natW = Math.floor(avgW);
+          const natH = Math.floor(avgH);
+          if (Math.min(natW, natH) < 48 || Math.max(natW, natH) > 950) return null;
+
+          // Build exact 1.0px-step nearest-neighbor rectified patch (avoids half-pixel bilinear Nyquist notch)
+          const nat = new Float32Array(natW * natH);
+          for (let y = 0; y < natH; y++) {
+            const v = (y + 0.5) / avgH;
+            const lx = qTL.x * (1 - v) + qBL.x * v;
+            const ly = qTL.y * (1 - v) + qBL.y * v;
+            const rx = qTR.x * (1 - v) + qBR.x * v;
+            const ry = qTR.y * (1 - v) + qBR.y * v;
+            const rowOff = y * natW;
+            for (let x = 0; x < natW; x++) {
+              const u = (x + 0.5) / avgW;
+              const sx = Math.max(0, Math.min(hiW - 1, Math.round(lx * (1 - u) + rx * u)));
+              const sy = Math.max(0, Math.min(hiH - 1, Math.round(ly * (1 - u) + ry * u)));
+              nat[rowOff + x] = hiGray[sy * hiW + sx];
+            }
+          }
+
+          // Adaptive luminance midpoint & half-span for contrast-invariant cell-center sharpness
+          const lumSample = [];
+          const lsY = Math.max(1, Math.floor(natH / 40));
+          const lsX = Math.max(1, Math.floor(natW / 40));
+          for (let y = 0; y < natH; y += lsY) {
+            const rowOff = y * natW;
+            for (let x = 0; x < natW; x += lsX) lumSample.push(nat[rowOff + x]);
+          }
+          lumSample.sort((a, b) => a - b);
+          const p10 = lumSample[Math.floor(lumSample.length * 0.10)] || 0;
+          const p90 = lumSample[Math.floor(lumSample.length * 0.90)] || 255;
+          if (p90 - p10 < 40) return null;
+          const midLum = 0.5 * (p10 + p90);
+          const halfSpan = Math.max(20, 0.5 * (p90 - p10));
+
+          const yP = Math.max(2, Math.floor(natH * 0.04));
+          const xP = Math.max(2, Math.floor(natW * 0.04));
+          const gx = new Float64Array(natW - 1);
+          const gy = new Float64Array(natH - 1);
+          for (let y = yP; y < natH - yP; y++) {
+            const rOff = y * natW;
+            for (let x = 0; x < natW - 1; x++) {
+              gx[x] += Math.abs(nat[rOff + x + 1] - nat[rOff + x]);
+            }
+          }
+          for (let x = xP; x < natW - xP; x++) {
+            for (let y = 0; y < natH - 1; y++) {
+              gy[y] += Math.abs(nat[(y + 1) * natW + x] - nat[y * natW + x]);
+            }
+          }
+
+          // Strided native rows/cols for C/2 alternating stripe/checkerboard power
+          const xLines = [];
+          const yStepL = Math.max(1, Math.floor((natH - 2 * yP) / 28));
+          for (let y = yP; y < natH - yP; y += yStepL) {
+            const line = new Float64Array(natW);
+            const rOff = y * natW;
+            for (let x = 0; x < natW; x++) line[x] = nat[rOff + x];
+            xLines.push(line);
+          }
+          const yLines = [];
+          const xStepL = Math.max(1, Math.floor((natW - 2 * xP) / 28));
+          for (let x = xP; x < natW - xP; x += xStepL) {
+            const line = new Float64Array(natH);
+            for (let y = 0; y < natH; y++) line[y] = nat[y * natW + x];
+            yLines.push(line);
+          }
+
+          const findSpectralCandidates = (g, avgL, lines, minC, maxC) => {
+            const N = g.length;
+            let meanG = 0;
+            for (let i = 0; i < N; i++) meanG += g[i];
+            meanG /= N;
+            if (meanG < 1e-4) return [];
+
+            const half = Math.floor(avgL / 2);
+            if (half < 12) return [];
+            const mags = new Float64Array(half + 1);
+            const norm = N * meanG;
+            for (let f = 1; f <= half; f++) {
+              const k = (2 * Math.PI * f) / avgL;
+              let cs = 0, sn = 0;
+              for (let i = 0; i < N; i++) {
+                const a = k * i;
+                cs += g[i] * Math.cos(a);
+                sn += g[i] * Math.sin(a);
+              }
+              mags[f] = Math.hypot(cs, sn) / norm;
+            }
+
+            const bgSlice = [];
+            for (let f = 8; f <= half; f++) bgSlice.push(mags[f]);
+            bgSlice.sort((a, b) => a - b);
+            const medMag = bgSlice.length > 0 ? bgSlice[Math.floor(bgSlice.length * 0.5)] : 0.05;
+            const peakFloor = Math.max(0.15, medMag * 2.8);
+
+            const peaks = [];
+            for (let f = Math.max(8, minC); f < half; f++) {
+              if (mags[f] >= peakFloor && mags[f] >= mags[f - 1] && mags[f] >= mags[f + 1]) {
+                const y0 = mags[f - 1], y1 = mags[f], y2 = mags[f + 1];
+                const denom = y0 - 2 * y1 + y2;
+                const delta = Math.abs(denom) > 1e-6 ? Math.max(-0.5, Math.min(0.5, 0.5 * (y0 - y2) / denom)) : 0;
+                peaks.push({ mag: y1, subF: f + delta });
+              }
+            }
+            peaks.sort((a, b) => b.mag - a.mag);
+
+            const cands = [];
+            const seen = new Set();
+            const topPeaks = peaks.slice(0, 6);
+            for (const pk of topPeaks) {
+              const freqs = [pk.subF, avgL - pk.subF];
+              for (const cf of freqs) {
+                const cInt = Math.round(cf);
+                const pitch = avgL / cf;
+                if (cInt < minC || cInt > maxC || pitch < 1.40 || pitch > 6.5 || seen.has(cInt)) continue;
+                seen.add(cInt);
+                // Measure variance-normalized 2-cell alternating intensity power at cf/2
+                let altS = 0, altN = 0;
+                const k2 = (2 * Math.PI * (cf * 0.5)) / avgL;
+                for (const line of lines) {
+                  const lenL = line.length;
+                  let m = 0;
+                  for (let i = 0; i < lenL; i++) m += line[i];
+                  m /= lenL;
+                  let vSum = 0;
+                  for (let i = 0; i < lenL; i++) { const d = line[i] - m; vSum += d * d; }
+                  const variance = vSum / lenL;
+                  if (variance < 400) continue;
+                  let cs = 0, sn = 0;
+                  for (let i = 0; i < lenL; i++) {
+                    const a = k2 * i;
+                    const dv = line[i] - m;
+                    cs += dv * Math.cos(a);
+                    sn += dv * Math.sin(a);
+                  }
+                  const mag2 = Math.hypot(cs, sn) / lenL;
+                  altS += (mag2 * mag2) / variance;
+                  altN++;
+                }
+                const altP = altN > 0 ? (altS / altN) : 0;
+                cands.push({ count: cInt, subC: cf, pitch, gradMag: pk.mag, altP });
+              }
+            }
+            return cands;
+          };
+
+          const maxColsSpec = parseInt(digiColsInput && digiColsInput.max) || 200;
+          const maxRowsSpec = Math.min(400, parseInt(digiRowsInput && digiRowsInput.max) || 500);
+          const xCands = findSpectralCandidates(gx, avgW, xLines, 16, maxColsSpec);
+          const yCands = findSpectralCandidates(gy, avgH, yLines, 16, maxRowsSpec);
+          if (xCands.length === 0 || yCands.length === 0) return null;
+
+          const evalCellSharpness = (cols, rows) => {
+            if (cols < 16 || rows < 16 || cols > maxColsSpec || rows > maxRowsSpec) return 0;
+            if (avgW / cols < 1.38 || avgH / rows < 1.38) return 0;
+            const rStep = Math.max(1, Math.floor(rows / 85));
+            const cStep = Math.max(1, Math.floor(cols / 85));
+            let s = 0, n = 0;
+            for (let r = 0; r < rows; r += rStep) {
+              const v = (r + 0.5) / rows;
+              const lx = qTL.x * (1 - v) + qBL.x * v;
+              const ly = qTL.y * (1 - v) + qBL.y * v;
+              const rx = qTR.x * (1 - v) + qBR.x * v;
+              const ry = qTR.y * (1 - v) + qBR.y * v;
+              for (let c = 0; c < cols; c += cStep) {
+                const u = (c + 0.5) / cols;
+                const lum = sampleHiBilinear(hiGray, hiW, hiH, lx * (1 - u) + rx * u, ly * (1 - u) + ry * u);
+                s += Math.abs(lum - midLum);
+                n++;
+              }
+            }
+            return n > 0 ? (s / (n * halfSpan)) : 0;
+          };
+
+          let bestPair = null;
+          for (const cx of xCands) {
+            for (const cy of yCands) {
+              const ratio = cy.pitch / cx.pitch;
+              if (ratio < 0.72 || ratio > 1.38) continue;
+              let bestSh = 0, bestC = cx.count, bestR = cy.count;
+              for (let dc = -1; dc <= 1; dc++) {
+                for (let dr = -1; dr <= 1; dr++) {
+                  const sh = evalCellSharpness(cx.count + dc, cy.count + dr);
+                  if (sh > bestSh) {
+                    bestSh = sh;
+                    bestC = cx.count + dc;
+                    bestR = cy.count + dr;
+                  }
+                }
+              }
+              if (bestSh < 0.55) continue;
+              const aspectBonus = 1 / (1 + 2.0 * Math.abs(Math.log(ratio)));
+              const score = (cx.gradMag + cy.gradMag) * Math.pow(bestSh, 3) * (1 + 120 * (cx.altP + cy.altP)) * aspectBonus;
+              if (!bestPair || score > bestPair.score) {
+                bestPair = { score, cols: bestC, rows: bestR, sharp: bestSh, gradSum: cx.gradMag + cy.gradMag };
+              }
+            }
+          }
+
+          if (!bestPair || bestPair.gradSum < 0.34) return null;
+
+          // Final +-2 integer polish maximizing exact cell-center phase alignment
+          let finalC = bestPair.cols;
+          let finalR = bestPair.rows;
+          let finalSh = bestPair.sharp;
+          for (let dc = -2; dc <= 2; dc++) {
+            for (let dr = -2; dr <= 2; dr++) {
+              const cTry = bestPair.cols + dc;
+              const rTry = bestPair.rows + dr;
+              const sh = evalCellSharpness(cTry, rTry);
+              if (sh > finalSh + 0.002) {
+                finalSh = sh;
+                finalC = cTry;
+                finalR = rTry;
+              }
+            }
+          }
+
+          return {
+            colSpec: { count: finalC, pitch: warpW / finalC, confidence: Math.min(0.95, finalSh) },
+            rowSpec: { count: finalR, pitch: warpH / finalR, confidence: Math.min(0.95, finalSh) }
+          };
+        };
+
         const filetLattice = (currentPatternType === 'filet') ? estimateFiletEdgeLattice() : { colLat: null, rowLat: null };
+        if (currentPatternType === 'filet' && (!filetLattice.colLat || !filetLattice.rowLat)) {
+          const ultraSpec = estimateFiletUltraFineSpectrum();
+          if (ultraSpec) {
+            if (!filetLattice.colLat && ultraSpec.colSpec) filetLattice.colLat = ultraSpec.colSpec;
+            if (!filetLattice.rowLat && ultraSpec.rowSpec) filetLattice.rowLat = ultraSpec.rowSpec;
+          }
+        }
 
         const colLineEst = estimateAxis(lineXComp, 4, 220, 3, 3);
         const colGradEst = estimateAxis(gradXComp, 4, 200, 4, 5);
@@ -2918,7 +3290,11 @@ document.addEventListener('DOMContentLoaded', () => {
           x: (p.x / width) * hiW,
           y: (p.y / height) * hiH
         }));
-        hiQuad = refineBorderQuadOnHiRes(hiQuad, hiGray, hiW, hiH);
+        if (methodLabel === 'filet pattern') {
+          hiQuad = refineFiletOuterQuadOnHiRes(hiQuad, hiGray, hiW, hiH);
+        } else {
+          hiQuad = refineBorderQuadOnHiRes(hiQuad, hiGray, hiW, hiH);
+        }
 
         const clamp = (v, max) => Math.max(0, Math.min(max, v));
         digiHandles = [
@@ -3071,7 +3447,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // --- Auto-Adjust Sliders (Mode-Specific Otsu & Cell Geometry Tuning) ---
+  // --- Auto-Adjust Sliders (Unbiased 2-Means, Fisher Radius & Measured Gridline Margin) ---
   function autoAdjustSliders() {
     if (!digiImage || !digiHandles || digiHandles.length !== 4) return;
 
@@ -3097,15 +3473,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const qBL = { x: digiHandles[2].x * scaleX, y: digiHandles[2].y * scaleY };
       const qBR = { x: digiHandles[3].x * scaleX, y: digiHandles[3].y * scaleY };
 
-      const mapUVtoXY = (u, v) => {
+      const mapUVtoXYFloat = (u, v) => {
         const topX = qTL.x * (1 - u) + qTR.x * u;
         const topY = qTL.y * (1 - u) + qTR.y * u;
         const botX = qBL.x * (1 - u) + qBR.x * u;
         const botY = qBL.y * (1 - u) + qBR.y * u;
         return {
-          x: Math.round(topX * (1 - v) + botX * v),
-          y: Math.round(topY * (1 - v) + botY * v)
+          x: topX * (1 - v) + botX * v,
+          y: topY * (1 - v) + botY * v
         };
+      };
+
+      const mapUVtoXY = (u, v) => {
+        const pt = mapUVtoXYFloat(u, v);
+        return { x: Math.round(pt.x), y: Math.round(pt.y) };
       };
 
       const getLuminance = autoEnhance
@@ -3116,57 +3497,130 @@ document.addEventListener('DOMContentLoaded', () => {
             return 0.299 * pixels[idx] + 0.587 * pixels[idx + 1] + 0.114 * pixels[idx + 2];
           };
 
+      const getLuminanceBilinear = (fx, fy) => {
+        const x0 = Math.max(0, Math.min(imgW - 1, Math.floor(fx)));
+        const y0 = Math.max(0, Math.min(imgH - 1, Math.floor(fy)));
+        const x1 = Math.min(imgW - 1, x0 + 1);
+        const y1 = Math.min(imgH - 1, y0 + 1);
+        const tx = Math.max(0, Math.min(1, fx - x0));
+        const ty = Math.max(0, Math.min(1, fy - y0));
+        const v00 = getLuminance(x0, y0);
+        const v10 = getLuminance(x1, y0);
+        const v01 = getLuminance(x0, y1);
+        const v11 = getLuminance(x1, y1);
+        return (v00 * (1 - tx) + v10 * tx) * (1 - ty) + (v01 * (1 - tx) + v11 * tx) * ty;
+      };
+
       const avgCellW = 0.5 * (Math.hypot(qTR.x - qTL.x, qTR.y - qTL.y) + Math.hypot(qBR.x - qBL.x, qBR.y - qBL.y)) / cols;
       const avgCellH = 0.5 * (Math.hypot(qBL.x - qTL.x, qBL.y - qTL.y) + Math.hypot(qBR.x - qTR.x, qBR.y - qTR.y)) / rows;
       const minCellPx = Math.max(1, Math.min(avgCellW, avgCellH));
 
-      // Helper: plateau-midpoint 1D Otsu on integer values in [0..bins-1]
-      const otsuThreshold = (values, bins, minSpan, fallback, clampLo, clampHi) => {
+      // Helper: unbiased 1D 2-Means clustering (immune to class-size imbalance unlike raw Otsu)
+      // Returns { threshold, fisher, mLo, mHi, valid }
+      const twoMeansSplit = (values, minSpan, fallback, clampLo, clampHi) => {
         const n = values.length;
-        if (n < 8) return fallback;
-        const hist = new Uint32Array(bins);
+        if (n < 8) return { threshold: fallback, fisher: 0, mLo: fallback, mHi: fallback, valid: false };
+        const sorted = Float64Array.from(values).sort();
+        const pLo = sorted[Math.max(0, Math.floor(n * 0.01))];
+        const pHi = sorted[Math.min(n - 1, Math.floor(n * 0.99))];
+        if (pHi - pLo < minSpan) {
+          return { threshold: fallback, fisher: 0, mLo: pLo, mHi: pHi, valid: false };
+        }
+
+        let t = 0.5 * (pLo + pHi);
+        let mLo = pLo, mHi = pHi;
+        for (let iter = 0; iter < 14; iter++) {
+          let s0 = 0, c0 = 0, s1 = 0, c1 = 0;
+          for (let i = 0; i < n; i++) {
+            const v = values[i];
+            if (v < t) { s0 += v; c0++; } else { s1 += v; c1++; }
+          }
+          if (c0 === 0 || c1 === 0) break;
+          mLo = s0 / c0;
+          mHi = s1 / c1;
+          const nextT = 0.5 * (mLo + mHi);
+          if (Math.abs(nextT - t) < 0.25) { t = nextT; break; }
+          t = nextT;
+        }
+
+        // Compute Fisher separation score (between-class gap^2 / within-class variance)
+        let v0 = 0, c0 = 0, v1 = 0, c1 = 0;
         for (let i = 0; i < n; i++) {
-          const b = Math.max(0, Math.min(bins - 1, Math.round(values[i])));
-          hist[b]++;
+          const v = values[i];
+          if (v < t) { const d = v - mLo; v0 += d * d; c0++; }
+          else { const d = v - mHi; v1 += d * d; c1++; }
         }
-        // Check spread (p1..p99) so uniform/blank cards don't split on tiny noise
-        const loNeed = Math.max(1, Math.floor(n * 0.01));
-        const hiNeed = Math.max(loNeed + 1, Math.floor(n * 0.99));
-        let acc = 0, pLo = 0, pHi = bins - 1;
-        for (let b = 0; b < bins; b++) { acc += hist[b]; if (acc >= loNeed) { pLo = b; break; } }
-        acc = 0;
-        for (let b = 0; b < bins; b++) { acc += hist[b]; if (acc >= hiNeed) { pHi = b; break; } }
-        if (pHi - pLo < minSpan) return fallback;
-
-        let totalSum = 0;
-        for (let b = 0; b < bins; b++) totalSum += b * hist[b];
-
-        const vars = new Float64Array(bins);
-        let sumB = 0, wB = 0, maxVar = 0;
-        for (let b = 0; b < bins; b++) {
-          wB += hist[b];
-          if (wB === 0) continue;
-          const wF = n - wB;
-          if (wF === 0) break;
-          sumB += b * hist[b];
-          const mB = sumB / wB;
-          const mF = (totalSum - sumB) / wF;
-          const v = wB * wF * (mB - mF) * (mB - mF);
-          vars[b] = v;
-          if (v > maxVar) maxVar = v;
+        if (c0 < 2 || c1 < 2 || (mHi - mLo) < minSpan * 0.65) {
+          return { threshold: fallback, fisher: 0, mLo, mHi, valid: false };
         }
-        if (maxVar <= 0) return fallback;
+        const var0 = v0 / c0;
+        const var1 = v1 / c1;
+        const fisher = ((mHi - mLo) * (mHi - mLo)) / (var0 + var1 + 25);
+        const clamped = Math.max(clampLo, Math.min(clampHi, Math.round(t)));
+        return { threshold: clamped, fisher, mLo, mHi, valid: true };
+      };
 
-        let bestLo = -1, bestHi = -1;
-        const cut = maxVar * 0.996;
-        for (let b = 0; b < bins; b++) {
-          if (vars[b] >= cut) {
-            if (bestLo === -1) bestLo = b;
-            bestHi = b;
+      // Helper: measure actual printed gridline intrusion on empty cells to pick tightest safe margin
+      const measureSafeMarginPct = (minPct, maxPct) => {
+        const useBi = (currentPatternType === 'filet' && minCellPx < 4.0);
+        const samplePt = (u, v) => {
+          if (useBi) {
+            const pt = mapUVtoXYFloat(u, v);
+            return getLuminanceBilinear(pt.x, pt.y);
+          }
+          const pt = mapUVtoXY(u, v);
+          return getLuminance(pt.x, pt.y);
+        };
+
+        const rStep = Math.max(1, Math.floor(rows / 28));
+        const cStep = Math.max(1, Math.floor(cols / 28));
+        const sampledCells = [];
+        for (let r = 0; r < rows; r += rStep) {
+          for (let c = 0; c < cols; c += cStep) {
+            sampledCells.push({ r, c, centerLum: samplePt((c + 0.5) / cols, (r + 0.5) / rows) });
           }
         }
-        const mid = Math.round(0.5 * (bestLo + bestHi));
-        return Math.max(clampLo, Math.min(clampHi, mid));
+        if (sampledCells.length < 8) return Math.max(minPct, Math.min(maxPct, 18));
+
+        // Focus on the background/empty half of cells (brightest when !invert, darkest when invert)
+        sampledCells.sort((a, b) => invert ? (a.centerLum - b.centerLum) : (b.centerLum - a.centerLum));
+        const emptyCells = sampledCells.slice(0, Math.max(6, Math.floor(sampledCells.length * 0.45)));
+
+        const medianOf = (arr) => {
+          const s = arr.slice().sort((a, b) => a - b);
+          return s[Math.floor(s.length * 0.5)] || 0;
+        };
+
+        // Check if cell borders (u=0 / v=0) actually have a printed gridline darker than cell centers
+        const borderDiffs = [];
+        for (const cell of emptyCells) {
+          const bLum = 0.5 * (samplePt(cell.c / cols, (cell.r + 0.5) / rows) + samplePt((cell.c + 0.5) / cols, cell.r / rows));
+          borderDiffs.push(invert ? (bLum - cell.centerLum) : (cell.centerLum - bLum));
+        }
+        const medBorderDrop = medianOf(borderDiffs);
+        if (medBorderDrop < 18) {
+          // Gridless chart! No printed gridlines at borders -> keep margin compact
+          return minPct;
+        }
+
+        // Gridded chart: pick smallest candidate margin where empty-cell inset ring clears the gridline
+        const candidates = [12, 14, 16, 18, 22, 26, 28].filter(m => m >= minPct && m <= maxPct);
+        for (const mPct of candidates) {
+          const m = mPct / 100;
+          const ringDrops = [];
+          for (const cell of emptyCells) {
+            const l1 = samplePt((cell.c + m) / cols, (cell.r + 0.5) / rows);
+            const l2 = samplePt((cell.c + 1 - m) / cols, (cell.r + 0.5) / rows);
+            const l3 = samplePt((cell.c + 0.5) / cols, (cell.r + m) / rows);
+            const l4 = samplePt((cell.c + 0.5) / cols, (cell.r + 1 - m) / rows);
+            const worstRing = invert ? Math.max(l1, l2, l3, l4) : Math.min(l1, l2, l3, l4);
+            ringDrops.push(invert ? (worstRing - cell.centerLum) : (cell.centerLum - worstRing));
+          }
+          if (medianOf(ringDrops) <= 14) {
+            return mPct;
+          }
+        }
+        return maxPct;
       };
 
       const setSlider = (slider, labelEl, val, suffix = '') => {
@@ -3182,42 +3636,56 @@ document.addEventListener('DOMContentLoaded', () => {
       let summary = '';
 
       if (currentPatternType === 'punchcard') {
-        const optRadius = Math.max(1, Math.min(8, Math.round(minCellPx * 0.18)));
-        const rStep = Math.max(1, Math.floor(rows / 80));
-        const cStep = Math.max(1, Math.floor(cols / 80));
-        const cellMeans = [];
+        // Sweep candidate radii and pick the radius maximizing Fisher hole-vs-paper separation
+        const maxR = Math.max(1, Math.min(8, Math.floor(minCellPx * 0.30)));
+        const rStep = Math.max(1, Math.floor(rows / 40));
+        const cStep = Math.max(1, Math.floor(cols / 40));
+        let bestRadius = Math.max(1, Math.min(maxR, Math.round(minCellPx * 0.18)));
+        let bestThresh = 128;
+        let bestScore = -1;
 
-        for (let r = 0; r < rows; r += rStep) {
-          for (let c = 0; c < cols; c += cStep) {
-            const pt = mapUVtoXY((c + 0.5) / cols, (r + 0.5) / rows);
-            let sum = 0, cnt = 0;
-            for (let dy = -optRadius; dy <= optRadius; dy++) {
-              const sy = pt.y + dy;
-              if (sy < 0 || sy >= imgH) continue;
-              for (let dx = -optRadius; dx <= optRadius; dx++) {
-                if (dx * dx + dy * dy > optRadius * optRadius) continue;
-                const sx = pt.x + dx;
-                if (sx < 0 || sx >= imgW) continue;
-                sum += getLuminance(sx, sy);
-                cnt++;
+        for (let rad = 1; rad <= maxR; rad++) {
+          const cellMeans = [];
+          for (let r = 0; r < rows; r += rStep) {
+            for (let c = 0; c < cols; c += cStep) {
+              const pt = mapUVtoXY((c + 0.5) / cols, (r + 0.5) / rows);
+              let sum = 0, cnt = 0;
+              for (let dy = -rad; dy <= rad; dy++) {
+                const sy = pt.y + dy;
+                if (sy < 0 || sy >= imgH) continue;
+                for (let dx = -rad; dx <= rad; dx++) {
+                  if (dx * dx + dy * dy > rad * rad) continue;
+                  const sx = pt.x + dx;
+                  if (sx < 0 || sx >= imgW) continue;
+                  sum += getLuminance(sx, sy);
+                  cnt++;
+                }
               }
+              if (cnt > 0) cellMeans.push(sum / cnt);
             }
-            if (cnt > 0) cellMeans.push(sum / cnt);
+          }
+          const res = twoMeansSplit(cellMeans, 20, 128, 35, 225);
+          // Slight noise-resistance preference for rad >= 2 on large cells (>= 14px)
+          const stabilityBonus = (minCellPx >= 14 && rad >= 2) ? 1.06 : 1.0;
+          const score = res.valid ? res.fisher * stabilityBonus : -1;
+          if (score > bestScore) {
+            bestScore = score;
+            bestRadius = rad;
+            bestThresh = res.threshold;
           }
         }
 
-        const optThresh = otsuThreshold(cellMeans, 256, 20, 128, 35, 225);
-        const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
-        const rVal = setSlider(digiRadiusSlider, digiRadiusVal, optRadius, 'px');
+        const tVal = setSlider(digiThresholdSlider, digiThresholdVal, bestThresh, '');
+        const rVal = setSlider(digiRadiusSlider, digiRadiusVal, bestRadius, 'px');
         summary = `Threshold ${tVal} · Width ${rVal}px`;
       } else if (currentPatternType === 'cross_stitch') {
-        const optMarginPct = Math.max(16, Math.min(28, Math.round((1.35 / Math.max(2, minCellPx)) * 100)));
+        const optMarginPct = measureSafeMarginPct(14, 28);
         const marginF = optMarginPct / 100;
-        const rStep = Math.max(1, Math.floor(rows / 45));
-        const cStep = Math.max(1, Math.floor(cols / 45));
-        const interiorLums = [];
+        const rStep = Math.max(1, Math.floor(rows / 36));
+        const cStep = Math.max(1, Math.floor(cols / 36));
+        const cellCoreInks = [];
         const cellPatches = [];
-        const steps = 5;
+        const steps = 7;
 
         for (let r = 0; r < rows; r += rStep) {
           for (let c = 0; c < cols; c += cStep) {
@@ -3231,18 +3699,21 @@ document.addEventListener('DOMContentLoaded', () => {
               for (let i = 0; i < steps; i++) {
                 const us = u0 + (u1 - u0) * (i / (steps - 1));
                 const pt = mapUVtoXY(us, vs);
-                const lum = getLuminance(pt.x, pt.y);
-                interiorLums.push(lum);
-                patch.push(lum);
+                patch.push(getLuminance(pt.x, pt.y));
               }
             }
+            const sortedPatch = patch.slice().sort((a, b) => a - b);
+            // 10th percentile (core stroke darkness) ignores anti-aliased gray halos around thin X strokes
+            const coreIdx = invert ? Math.floor(sortedPatch.length * 0.90) : Math.floor(sortedPatch.length * 0.10);
+            cellCoreInks.push(sortedPatch[coreIdx]);
             cellPatches.push(patch);
           }
         }
 
-        const optThresh = otsuThreshold(interiorLums, 256, 22, 128, 40, 220);
+        const tRes = twoMeansSplit(cellCoreInks, 22, 128, 40, 220);
+        const optThresh = tRes.threshold;
 
-        // Estimate mark stroke sensitivity from per-cell dark fraction at optThresh
+        // Measure per-cell stroke ratios using the exact 7x7 sampling matrix from digitize()
         const strokePcts = [];
         for (const patch of cellPatches) {
           let dark = 0;
@@ -3251,21 +3722,21 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           strokePcts.push((dark / patch.length) * 100);
         }
-        const optSens = otsuThreshold(strokePcts, 101, 16, 15, 10, 32);
+        const sRes = twoMeansSplit(strokePcts, 14, 15, 10, 26);
 
         const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
-        const sVal = setSlider(digiSensitivitySlider, digiSensitivityVal, optSens, '%');
+        const sVal = setSlider(digiSensitivitySlider, digiSensitivityVal, sRes.threshold, '%');
         const mVal = setSlider(digiMarginSlider, digiMarginVal, optMarginPct, '%');
         summary = `Threshold ${tVal} · Sensitivity ${sVal}% · Margin ${mVal}%`;
       } else {
         // Crochet Filet
-        const optMarginPct = Math.max(16, Math.min(28, Math.round((1.35 / Math.max(2, minCellPx)) * 100)));
-        const marginF = optMarginPct / 100;
-        const rStep = Math.max(1, Math.floor(rows / 45));
-        const cStep = Math.max(1, Math.floor(cols / 45));
+        const optMarginPct = measureSafeMarginPct(12, 26);
+        const marginF = Math.max(optMarginPct / 100, Math.min(0.40, 0.72 / minCellPx));
+        const rStep = Math.max(1, Math.floor(rows / 36));
+        const cStep = Math.max(1, Math.floor(cols / 36));
         const interiorLums = [];
         const cellPatches = [];
-        const steps = 5;
+        const steps = minCellPx < 3.0 ? 3 : 7;
 
         for (let r = 0; r < rows; r += rStep) {
           for (let c = 0; c < cols; c += cStep) {
@@ -3278,8 +3749,8 @@ document.addEventListener('DOMContentLoaded', () => {
               const vs = v0 + (v1 - v0) * (j / (steps - 1));
               for (let i = 0; i < steps; i++) {
                 const us = u0 + (u1 - u0) * (i / (steps - 1));
-                const pt = mapUVtoXY(us, vs);
-                const lum = getLuminance(pt.x, pt.y);
+                const pt = mapUVtoXYFloat(us, vs);
+                const lum = getLuminanceBilinear(pt.x, pt.y);
                 interiorLums.push(lum);
                 patch.push(lum);
               }
@@ -3288,7 +3759,8 @@ document.addEventListener('DOMContentLoaded', () => {
           }
         }
 
-        const optThresh = otsuThreshold(interiorLums, 256, 22, 128, 40, 220);
+        const tRes = twoMeansSplit(interiorLums, 22, 128, 40, 220);
+        const optThresh = tRes.threshold;
 
         const fillPcts = [];
         for (const patch of cellPatches) {
@@ -3298,10 +3770,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           fillPcts.push((dark / patch.length) * 100);
         }
-        const optCov = otsuThreshold(fillPcts, 101, 25, 40, 25, 65);
+        const cRes = twoMeansSplit(fillPcts, 25, 40, 25, 60);
 
         const tVal = setSlider(digiThresholdSlider, digiThresholdVal, optThresh, '');
-        const cVal = setSlider(digiCoverageSlider, digiCoverageVal, optCov, '%');
+        const cVal = setSlider(digiCoverageSlider, digiCoverageVal, cRes.threshold, '%');
         const mVal = setSlider(digiMarginSlider, digiMarginVal, optMarginPct, '%');
         summary = `Threshold ${tVal} · Coverage ${cVal}% · Margin ${mVal}%`;
       }

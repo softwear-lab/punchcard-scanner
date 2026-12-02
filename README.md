@@ -18,8 +18,8 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
   - Automatically estimates and pre-fills **Columns** and **Rows** (handling repeating Fair Isle motifs, thick 10-cell major gridlines, rectangular stitch gauges, and dense ~5 px/cell charts), while leaving both inputs freely editable afterward.
   - Draggable perspective handles (`TL`, `TR`, `BL`, `BR`) allow manual corner fine-tuning at any time.
 - **Adaptive Image Tuning**:
-  - **Auto-Adjust Sliders**: One-click mode-aware tuning that analyzes the aligned grid (using plateau-midpoint Otsu thresholding and cell geometry) to set optimal **Threshold**, **Sampling Width** / **Mark Sensitivity** / **Fill Coverage**, and **Border Inset Margin**, while leaving all sliders manually editable.
-  - **Auto-Enhance Contrast** (enabled by default): Automatically stretches low-contrast/hazy photos for corner & grid detection and normalizes directional shadows during digitization via local background illumination estimation.
+  - **Auto-Adjust Sliders**: One-click mode-aware tuning using unbiased 1D 2-Means clustering, Fisher-optimal Punchcard sampling width search, and measured gridline-clearing margin detection to set optimal **Threshold**, **Sampling Width** / **Mark Sensitivity** / **Fill Coverage**, and **Border Inset Margin**, while leaving all sliders manually editable.
+  - **Auto-Enhance Contrast** (optional, off by default): Enable for dim, hazy, or heavily shadowed photos to stretch contrast during detection and normalize directional shadows during digitization via local background illumination estimation.
   - **Scan / Ink Darkness Threshold**, **Sampling Width** (Punchcard), **Mark Sensitivity** (Cross Stitch), **Fill Coverage** (Crochet Filet), **Border Inset Margin** (Cross Stitch & Filet), and **Invert Polarity** for light-on-dark or backlit cards.
 - **Interactive Workspace & Edit Mode**:
   - **Split / Source / Preview** view switcher with independent canvas zoom controls.
@@ -39,11 +39,11 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
    - **High-Res Border Snapping**: Projects the quad onto high-resolution image data (up to 1600 px) and snaps printed dark/light chart borders to sub-pixel center accuracy.
 2. **Grid Dimension Estimation (`estimateGridDimensions`)**:
    - Bilinearly rectifies the refined quad at high resolution (up to 1200 px on the longest side) so fine 1 px gridlines are preserved.
-   - For **Crochet Filet** (both gridded and gridless charts), runs an **Edge-Position Circular Coherence** lattice estimator on unsigned and same-polarity step edges to recover the true atomic cell size even when solid blocks merge or repeat across multiple cells.
+   - For **Crochet Filet** (both gridded and gridless charts), runs an **Edge-Position Circular Coherence** lattice estimator on unsigned and same-polarity step edges, backed by a native-resolution **Ultra-Fine Spectral Estimator** (`|grad|` DFT + `C/2` alternating-stripe power + cell-center phase alignment) for sub-4 px/cell tapestries down to ~1.5 px/cell.
    - Computes 70th-percentile high-pass gridline profiles (isolating continuous gridlines from sparse letters/stitches and rejecting smooth shadows), `log1p`-compressed gradient profiles, and `log1p`-compressed local-contrast mark profiles.
    - Estimates fundamental column and row periods using detrended normalized autocorrelation, harmonic comb scoring, iterative sub-harmonic disambiguation (preventing motif repeats or 10-cell major lines from masking single cells), multi-harmonic sub-pixel refinement, and cross-axis pitch reconciliation.
 3. **Bilinear Sampling & Pattern Digitization (`digitize`)**:
-   - Maps regular grid coordinates `(u, v)` onto the perspective quad in native full-resolution image space, with cell-size-aware sampling guards for dense charts (~5 px/cell).
+   - Maps regular grid coordinates `(u, v)` onto the perspective quad in native full-resolution image space, with sub-pixel bilinear luminance interpolation and cell-size-aware sampling guards for dense (~5 px/cell) and ultra-fine (~1.7 px/cell) charts.
 
 ---
 

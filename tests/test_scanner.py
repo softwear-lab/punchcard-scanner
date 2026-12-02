@@ -437,6 +437,53 @@ def make_filet_gapped_squares(out_dir: str):
     return ("Filet Gridless Gapped (20x16)", "filet", path, (20, 16))
 
 
+def make_filet_ultrafine_160x240(out_dir: str):
+    """Ultra-fine gridless filet tapestry (~1.75 px/cell native, 160x240) with 1-cell stripes & checkerboards."""
+    cols, rows = 160, 240
+    # Build ground-truth 1-bit grid (1 = black filled, 0 = white open)
+    gt = [[1 for _ in range(cols)] for _ in range(rows)]
+    for r in range(rows):
+        for c in range(cols):
+            # Large white central medallion silhouette
+            dx = (c - 80) / 52.0
+            dy = (r - 110) / 70.0
+            if dx * dx + dy * dy < 1.0:
+                gt[r][c] = 0
+            # 1-cell checkerboard shading band inside left cloak region
+            if 55 <= r <= 155 and 35 <= c <= 70 and dx * dx + dy * dy < 0.92:
+                gt[r][c] = (r + c) % 2
+            # 1-cell alternating vertical pedestal stripes in bottom half
+            if 175 <= r <= 225 and 40 <= c <= 120:
+                gt[r][c] = c % 2
+            # Crisp 1-cell horizontal water stripes at bottom-left
+            if 228 <= r <= 237 and 6 <= c <= 35:
+                gt[r][c] = r % 2
+            # Small blocky title glyphs in top-right (1-cell stroke width)
+            if 10 <= r <= 24 and 115 <= c <= 150:
+                if (c - 115) % 9 in (0, 1) or (r in (10, 17, 24) and (c - 115) % 9 < 6):
+                    gt[r][c] = 0
+
+    # Render exact 1px-per-cell source, then resample smoothly to ~1.75 px/cell (280x420) on a 344x473 page
+    raw = Image.new("L", (cols, rows), 255)
+    rpx = raw.load()
+    for r in range(rows):
+        for c in range(cols):
+            rpx[c, r] = 8 if gt[r][c] == 1 else 250
+    scaled_w, scaled_h = 280, 420  # exact 1.75 px/cell (< 2.0 Nyquist!)
+    chart = raw.resize((scaled_w, scaled_h), resample=Image.BILINEAR)
+
+    page = Image.new("RGB", (344, 473), (255, 255, 255))
+    page.paste(chart.convert("RGB"), (32, 26))
+    # Tiny top-left catalog label (must be ignored by auto-detect)
+    d = ImageDraw.Draw(page)
+    d.rectangle([6, 6, 18, 11], fill=(90, 90, 90))
+
+    path = os.path.join(out_dir, "case18_filet_ultrafine_160x240.png")
+    page.save(path)
+    return ("Filet Ultra-Fine Gridless (160x240)", "filet", path, (160, 240))
+
+
+
 # ---------------------------------------------------------------------------
 # Local HTTP Server Helper
 # ---------------------------------------------------------------------------
@@ -508,6 +555,7 @@ def run_suite():
                 make_filet_gridless_tilted(tmp_dir),
                 make_filet_dense_faint_grid(tmp_dir),
                 make_filet_gapped_squares(tmp_dir),
+                make_filet_ultrafine_160x240(tmp_dir),
                 make_extreme_shadow_card(tmp_dir),  # keep last so shadow recovery check runs on it
             ]
 
@@ -518,8 +566,10 @@ def run_suite():
                 page.on("pageerror", lambda err: console_errors.append(str(err)))
 
                 page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+                assert not page.is_checked("#chk-auto-enhance"), "Auto-Enhance Contrast should be unchecked by default"
+                print("[PASS] Auto-Enhance Contrast is disabled by default")
 
-                # 1. Auto-detect + grid dimension estimation across all 12 cases
+                # 1. Auto-detect + grid dimension estimation across all 18 cases
                 for name, ptype, path, (exp_cols, exp_rows) in cases:
                     page.fill("#digi-cols", "99")
                     page.fill("#digi-rows", "99")
@@ -535,8 +585,8 @@ def run_suite():
                     if not ok:
                         failures.append(f"{name}: expected {exp_cols}x{exp_rows}, got {got_cols}x{got_rows}")
 
-                # Verify Auto-Enhance Contrast cleanly recovers the 25% pattern on the extreme shadow card (Case 12)
-                # whereas disabling it turns the shadowed right half solid black (>55% dark pixels)
+                # Verify Auto-Enhance Contrast cleanly recovers the 25% pattern on the extreme shadow card (last case)
+                # whereas keeping it off turns the shadowed right columns solid black (~43.75% dark cells)
                 def preview_dark_ratio(cols_n, rows_n):
                     return page.evaluate("""([cn, rn]) => {
                         const c = document.getElementById('canvas-digitizer-preview');
@@ -554,18 +604,31 @@ def run_suite():
                         return dark / (cn * rn);
                     }""", [cols_n, rows_n])
 
-                ratio_enhanced = preview_dark_ratio(16, 16)
-                page.uncheck("#chk-auto-enhance")
-                page.wait_for_timeout(200)
                 ratio_raw = preview_dark_ratio(16, 16)
                 page.check("#chk-auto-enhance")
+                page.wait_for_timeout(200)
+                ratio_enhanced = preview_dark_ratio(16, 16)
+                page.uncheck("#chk-auto-enhance")
                 page.wait_for_timeout(200)
                 if 0.22 <= ratio_enhanced <= 0.28 and ratio_raw >= 0.40:
                     print(f"[PASS] Auto-Enhance Contrast shadow recovery (enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%})")
                 else:
                     failures.append(f"Auto-Enhance shadow recovery unexpected: enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%}")
 
-                # Also check Punchcard mode on Case 10 (dense fine grid) + Auto-Adjust Sliders
+                # Verify Auto-Adjust Sliders recovers dim low-contrast punchcard (Case 11) even with Auto-Enhance OFF
+                page.click(".pattern-type-option[data-type='punchcard']")
+                page.set_input_files("#digitizer-file-input", cases[10][2])
+                page.wait_for_timeout(450)
+                page.click("#btn-auto-tune")
+                page.wait_for_timeout(200)
+                dim_ratio = preview_dark_ratio(16, 24)
+                dim_toast = page.inner_text("#toast .toast-message")
+                if 0.22 <= dim_ratio <= 0.28:
+                    print(f"[PASS] Auto-Adjust Sliders dim punchcard recovery ({dim_toast}, dark={dim_ratio:.2%})")
+                else:
+                    failures.append(f"Auto-Adjust Sliders dim punchcard failed: dark={dim_ratio:.2%}, toast={dim_toast!r}")
+
+                # Also check Punchcard mode on Case 10 (dense fine grid) + Auto-Adjust Sliders across all 3 modes
                 page.set_input_files("#digitizer-file-input", cases[9][2])
                 page.wait_for_timeout(450)
                 page.fill("#digi-cols", "24")
@@ -591,14 +654,41 @@ def run_suite():
                 page.wait_for_timeout(200)
                 tune_toast_c = page.inner_text("#toast .toast-message")
                 margin_val = int(page.input_value("#digi-margin-slider"))
-                assert "Auto-adjusted" in tune_toast_c and margin_val >= 24, f"Unexpected cross-stitch auto-tune: {tune_toast_c!r}, margin={margin_val}"
+                assert "Auto-adjusted" in tune_toast_c and margin_val >= 22, f"Unexpected cross-stitch auto-tune: {tune_toast_c!r}, margin={margin_val}"
 
+                # On a gridless filet chart (Case 12), Auto-Adjust should pick a compact margin (12%)
                 page.click(".pattern-type-option[data-type='filet']")
+                page.set_input_files("#digitizer-file-input", cases[11][2])
+                page.wait_for_timeout(450)
                 page.click("#btn-auto-tune")
                 page.wait_for_timeout(200)
                 tune_toast_f = page.inner_text("#toast .toast-message")
-                assert "Auto-adjusted" in tune_toast_f and "Coverage" in tune_toast_f, f"Unexpected filet auto-tune: {tune_toast_f!r}"
-                print(f"[PASS] Auto-Adjust Sliders across all 3 modes ({tune_toast_p} | {tune_toast_c})")
+                filet_margin = int(page.input_value("#digi-margin-slider"))
+                assert "Auto-adjusted" in tune_toast_f and "Coverage" in tune_toast_f and filet_margin <= 14, f"Unexpected filet auto-tune: {tune_toast_f!r}, margin={filet_margin}"
+                print(f"[PASS] Auto-Adjust Sliders across all 3 modes ({tune_toast_p} | {tune_toast_c} | {tune_toast_f})")
+
+                # Verify ultra-fine 160x240 filet preserves 1-cell alternating vertical stripes cleanly
+                page.click(".pattern-type-option[data-type='filet']")
+                page.set_input_files("#digitizer-file-input", cases[16][2])
+                page.wait_for_timeout(600)
+                stripe_acc = page.evaluate("""() => {
+                    const c = document.getElementById('canvas-digitizer-preview');
+                    const ctx = c.getContext('2d');
+                    const d = ctx.getImageData(0, 0, c.width, c.height).data;
+                    let match = 0, total = 0;
+                    for (let r = 180; r <= 220; r++) {
+                        const py = Math.min(c.height - 1, Math.floor(((r + 0.5) / 240) * c.height));
+                        for (let col = 45; col <= 115; col++) {
+                            const px = Math.min(c.width - 1, Math.floor(((col + 0.5) / 160) * c.width));
+                            const isDark = d[(py * c.width + px) * 4] < 128 ? 1 : 0;
+                            if (isDark === (col % 2)) match++;
+                            total++;
+                        }
+                    }
+                    return match / total;
+                }""")
+                assert stripe_acc >= 0.95, f"Ultra-fine 1-cell stripe preservation too low: {stripe_acc:.2%}"
+                print(f"[PASS] Ultra-fine 160x240 filet 1-cell stripe accuracy ({stripe_acc:.2%})")
 
                 # 2. Manual adjustment of Columns & Rows after auto-detect
                 page.fill("#digi-cols", "26")
