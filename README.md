@@ -34,11 +34,13 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
 1. **Multi-Strategy Corner Detection (`detectCorners`)**:
    - **Card / Chart Contour**: Estimates background color from image borders, runs exterior flood-fill so interior punched holes do not interfere with outer edges, extracts the largest foreground component, computes its convex hull and maximum-area inscribed quadrilateral, and refines all four edges with Huber IRLS line fitting.
    - **Grid Frame Detector**: Uses Sobel horizontal/vertical gradient projections to locate periodic gridlines and fits perimeter strip lines.
+   - **Rotated Filet Pattern Detector**: Dedicated multi-component foreground detector for gridless, disconnected, or tilted crochet filet charts—filters out isolated title/footer bars, estimates dominant block-edge orientation, and fits a rotated bounding quad.
    - **Adaptive Bounds Fallback**: Uses an integral-image local contrast map for tightly cropped or unevenly lit photos.
    - **High-Res Border Snapping**: Projects the quad onto high-resolution image data (up to 1600 px) and snaps printed dark/light chart borders to sub-pixel center accuracy.
 2. **Grid Dimension Estimation (`estimateGridDimensions`)**:
    - Bilinearly rectifies the refined quad at high resolution (up to 1200 px on the longest side) so fine 1 px gridlines are preserved.
-   - Computes 70th-percentile high-pass gridline profiles (isolating continuous gridlines from sparse letters/stitches and rejecting smooth shadows), gradient profiles, and `log1p`-compressed local-contrast mark profiles.
+   - For **Crochet Filet** (both gridded and gridless charts), runs an **Edge-Position Circular Coherence** lattice estimator on unsigned and same-polarity step edges to recover the true atomic cell size even when solid blocks merge or repeat across multiple cells.
+   - Computes 70th-percentile high-pass gridline profiles (isolating continuous gridlines from sparse letters/stitches and rejecting smooth shadows), `log1p`-compressed gradient profiles, and `log1p`-compressed local-contrast mark profiles.
    - Estimates fundamental column and row periods using detrended normalized autocorrelation, harmonic comb scoring, iterative sub-harmonic disambiguation (preventing motif repeats or 10-cell major lines from masking single cells), multi-harmonic sub-pixel refinement, and cross-axis pitch reconciliation.
 3. **Bilinear Sampling & Pattern Digitization (`digitize`)**:
    - Maps regular grid coordinates `(u, v)` onto the perspective quad in native full-resolution image space, with cell-size-aware sampling guards for dense charts (~5 px/cell).

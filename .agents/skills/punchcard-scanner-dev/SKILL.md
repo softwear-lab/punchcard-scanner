@@ -20,16 +20,18 @@ description: Architecture, computer-vision auto-detect pipeline, UI design-syste
 1. **Coarse corner detection** (`maxDimension = 480`, grayscale + 3x3 Gaussian blur):
    - `detectCardQuad()`: Border background estimation -> `0.65x` shadow-safe Otsu threshold -> exterior-border flood-fill (`isOuterBg`, critical so interior punched holes never pollute outer edge fitting) -> largest foreground component -> Andrew's monotone chain convex hull -> 4-vertex maximum-area inscribed quad -> Huber IRLS line fitting on 4 sides.
    - `detectGridFrame()`: Sobel X/Y projections -> deterministic image-scale `minGap` peak clustering -> perimeter strip IRLS refinement.
+   - `detectFiletPatternQuad()`: Dedicated multi-component detector for gridless, disconnected, or tilted crochet filet charts (searches inside detected paper if on a dark desk, rejects thin header/footer bars, estimates dominant edge orientation `θ ∈ [-20°, +20°]`, and returns a rotated tight quad). In `filet` mode, overrides `detectGridFrame()` whenever `gridQuad` misses `> 10%` of filet pattern pixels or `|θ| >= 1.5°`.
    - `detectAdaptiveMarksQuad()`: Integral-image local contrast fallback for tight crops or uneven lighting.
-   - Priority order: `cross_stitch`/`filet` try Grid Frame -> Chart Contour -> Pattern Bounds; `punchcard` tries Card Contour -> Grid Frame -> Hole Cluster.
+   - Priority order: `filet` combines `detectGridFrame()` + `detectFiletPatternQuad()` via pattern coverage; `cross_stitch` tries Grid Frame -> Chart Contour -> Pattern Bounds; `punchcard` tries Card Contour -> Grid Frame -> Hole Cluster.
 2. **Hi-res border snapping (`refineBorderQuadOnHiRes`)**:
    - Maps the coarse quad onto `hiGray` (native `digiImage`, capped at `1600px`).
    - Checks all 4 sides for a crisp dark (or inverted light) frame stroke contrasting on **both** exterior and interior sides (this prevents shifting light punchcards sitting on dark desks). If all 4 sides match, fits sub-pixel Huber IRLS lines to snap corners accurately for dense 4–5px/cell charts.
 3. **Hi-res grid dimension estimation (`estimateGridDimensions`)**:
    - Rectifies the refined hi-res quad up to `targetMax = 1200` on the longest side (critical: downsampling to `480px` destroys 1px gridlines on dense 89×149 charts!).
+   - **Filet Edge-Lattice Estimator (`estimateFiletEdgeLattice`)**: For `filet` mode (gridded OR gridless), extracts sub-pixel step-edge peaks (both unsigned `|ΔI|` and same-polarity rising edges to handle gapped filet squares) and maximizes weighted circular phase coherence $R(C)$ to recover the smallest fundamental cell count $C$ (`R >= 0.78`, `alignedFrac >= 0.85`), immune to merged multi-cell blocks and 4× concentric repeats.
    - Builds three 1D periodic profiles per axis:
      - `lineX` / `lineY`: 70th-percentile darkness across 48 orthogonal slices, high-pass filtered with a local moving average (rejects smooth shadow ramps on unlined punchcards!) and `log1p`-compressed (prevents 10-cell major gridlines from drowning out 1-cell minor lines). Searches down to `minLag = 3`.
-     - `gradX` / `gradY`: Mean horizontal/vertical gradient magnitude (`minLag = 4`).
+     - `gradXComp` / `gradYComp`: `log1p`-compressed horizontal/vertical gradient magnitude (`minLag = 4`).
      - `markXComp` / `markYComp`: Integral-image local contrast profile with `log1p` compression (prevents multi-row Fair Isle repeating motifs from drowning out single-row pitch; `minLag = 4`).
    - Runs detrended normalized autocorrelation (ACF), harmonic comb scoring (`k=1..4`), iterative sub-harmonic disambiguation (`div ∈ [2,3,4,5,6,8,10,12]`), multi-harmonic sub-pixel refinement (`k=2..8`), and cross-axis pitch reconciliation (`ratio > 1.85` / `< 0.54`).
    - Unmistakable printed gridlines (`line` confidence >= `0.40`) take priority in all pattern modes; low-confidence or blank cards return `null` and leave `#digi-cols`/`#digi-rows` unchanged.

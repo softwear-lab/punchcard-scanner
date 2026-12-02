@@ -1880,6 +1880,261 @@ document.addEventListener('DOMContentLoaded', () => {
       };
 
       // =====================================================================
+      // STRATEGY D: Multi-Component Rotated Filet Pattern Detector (Gridless / Disconnected / Tilted)
+      // =====================================================================
+      const detectFiletPatternQuad = () => {
+        const invert = Boolean(chkInvert && chkInvert.checked);
+
+        // Determine search ROI and paper background luminance:
+        // If a bright paper sheet sits on a dark desk, search strictly inside the paper quad.
+        const borderLums = [];
+        const bMargin = Math.max(2, Math.floor(Math.min(width, height) * 0.02));
+        for (let x = 0; x < width; x += 3) {
+          borderLums.push(smooth[bMargin * width + x], smooth[(height - 1 - bMargin) * width + x]);
+        }
+        for (let y = 0; y < height; y += 3) {
+          borderLums.push(smooth[y * width + bMargin], smooth[y * width + (width - 1 - bMargin)]);
+        }
+        borderLums.sort((a, b) => a - b);
+        const borderMed = borderLums[Math.floor(borderLums.length * 0.5)] || 240;
+
+        let roiX0 = 2, roiY0 = 2, roiX1 = width - 3, roiY1 = height - 3;
+        let bgLum = borderMed;
+
+        if (!invert && borderMed < 115) {
+          const paperQuad = detectCardQuad();
+          if (paperQuad) {
+            const pxs = paperQuad.map(p => p.x);
+            const pys = paperQuad.map(p => p.y);
+            const padX = Math.max(4, Math.round((Math.max(...pxs) - Math.min(...pxs)) * 0.03));
+            const padY = Math.max(4, Math.round((Math.max(...pys) - Math.min(...pys)) * 0.03));
+            roiX0 = Math.max(2, Math.round(Math.min(...pxs)) + padX);
+            roiX1 = Math.min(width - 3, Math.round(Math.max(...pxs)) - padX);
+            roiY0 = Math.max(2, Math.round(Math.min(...pys)) + padY);
+            roiY1 = Math.min(height - 3, Math.round(Math.max(...pys)) - padY);
+            if (roiX1 - roiX0 < 24 || roiY1 - roiY0 < 24) return null;
+            const innerLums = [];
+            for (let y = roiY0; y <= roiY1; y += 3) {
+              for (let x = roiX0; x <= roiX1; x += 3) innerLums.push(smooth[y * width + x]);
+            }
+            innerLums.sort((a, b) => a - b);
+            bgLum = innerLums[Math.floor(innerLums.length * 0.85)] || 230;
+          }
+        }
+
+        // Compute local background contrast inside ROI (handles both solid black & shaded/colored blocks)
+        const roiW = roiX1 - roiX0 + 1;
+        const roiH = roiY1 - roiY0 + 1;
+        const diffBuf = new Uint8Array(N);
+        const diffHist = new Uint32Array(256);
+        let roiPixels = 0;
+
+        // Also compute light local illumination estimate on 40px blocks for shadowed paper
+        const iw = width + 1;
+        const integral = new Float64Array(iw * (height + 1));
+        for (let y = 0; y < height; y++) {
+          let rs = 0;
+          const rOff = y * width;
+          const iPrev = y * iw;
+          const iCur = (y + 1) * iw;
+          for (let x = 0; x < width; x++) {
+            rs += smooth[rOff + x];
+            integral[iCur + x + 1] = integral[iPrev + x + 1] + rs;
+          }
+        }
+        const locWin = Math.max(18, Math.round(Math.min(roiW, roiH) * 0.14));
+
+        for (let y = roiY0; y <= roiY1; y++) {
+          const y0 = Math.max(roiY0, y - locWin);
+          const y1 = Math.min(roiY1 + 1, y + locWin + 1);
+          for (let x = roiX0; x <= roiX1; x++) {
+            const x0 = Math.max(roiX0, x - locWin);
+            const x1 = Math.min(roiX1 + 1, x + locWin + 1);
+            const locMean = (integral[y1 * iw + x1] - integral[y0 * iw + x1] - integral[y1 * iw + x0] + integral[y0 * iw + x0]) / ((x1 - x0) * (y1 - y0));
+            const ref = invert ? Math.min(bgLum, locMean) : Math.max(bgLum * 0.72, Math.min(bgLum, locMean * 1.08));
+            const rawDiff = invert ? (smooth[y * width + x] - ref) : (ref - smooth[y * width + x]);
+            const d = rawDiff > 0 ? Math.min(255, Math.round(rawDiff)) : 0;
+            diffBuf[y * width + x] = d;
+            diffHist[d]++;
+            roiPixels++;
+          }
+        }
+
+        // Otsu threshold on foreground contrast histogram
+        let totalSum = 0;
+        for (let t = 0; t < 256; t++) totalSum += t * diffHist[t];
+        let sumB = 0, wB = 0, maxVar = 0, otsuT = 40;
+        for (let t = 0; t < 256; t++) {
+          wB += diffHist[t];
+          if (wB === 0) continue;
+          const wF = roiPixels - wB;
+          if (wF === 0) break;
+          sumB += t * diffHist[t];
+          const mB = sumB / wB;
+          const mF = (totalSum - sumB) / wF;
+          const v = wB * wF * (mB - mF) * (mB - mF);
+          if (v > maxVar) { maxVar = v; otsuT = t; }
+        }
+        const fgThresh = Math.max(28, Math.min(otsuT, 120));
+
+        // Build foreground mask and extract connected components to drop dust & isolated header/footer bars
+        const fg = new Uint8Array(N);
+        let totalFg = 0;
+        for (let y = roiY0; y <= roiY1; y++) {
+          const rOff = y * width;
+          for (let x = roiX0; x <= roiX1; x++) {
+            if (diffBuf[rOff + x] >= fgThresh) {
+              fg[rOff + x] = 1;
+              totalFg++;
+            }
+          }
+        }
+        if (totalFg < 40 || totalFg > roiPixels * 0.92) return null;
+
+        const visited = new Uint8Array(N);
+        const queue = new Int32Array(N);
+        const comps = [];
+        for (let y = roiY0; y <= roiY1; y++) {
+          for (let x = roiX0; x <= roiX1; x++) {
+            const start = y * width + x;
+            if (!fg[start] || visited[start]) continue;
+            let qh = 0, qt = 0;
+            visited[start] = 1;
+            queue[qt++] = start;
+            let minX = x, maxX = x, minY = y, maxY = y;
+            const pix = [];
+            while (qh < qt) {
+              const cur = queue[qh++];
+              pix.push(cur);
+              const cx = cur % width;
+              const cy = (cur - cx) / width;
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
+              if (cx > roiX0 && fg[cur - 1] && !visited[cur - 1]) { visited[cur - 1] = 1; queue[qt++] = cur - 1; }
+              if (cx < roiX1 && fg[cur + 1] && !visited[cur + 1]) { visited[cur + 1] = 1; queue[qt++] = cur + 1; }
+              if (cy > roiY0 && fg[cur - width] && !visited[cur - width]) { visited[cur - width] = 1; queue[qt++] = cur - width; }
+              if (cy < roiY1 && fg[cur + width] && !visited[cur + width]) { visited[cur + width] = 1; queue[qt++] = cur + width; }
+            }
+            comps.push({ pix, area: pix.length, minX, maxX, minY, maxY });
+          }
+        }
+
+        // Filter out tiny specks and sort largest-first so index 0 is the main pattern body (not a top header bar)
+        const validComps = comps.filter(c => c.area >= 10).sort((a, b) => b.area - a.area);
+        if (validComps.length === 0) return null;
+
+        // Compute main body bounds (ignoring tiny isolated strips near top/bottom/side edges like headers or page numbers)
+        const keptMask = new Uint8Array(N);
+        let coreMinX = validComps[0].minX, coreMaxX = validComps[0].maxX;
+        let coreMinY = validComps[0].minY, coreMaxY = validComps[0].maxY;
+        const totalValidArea = validComps.reduce((s, c) => s + c.area, 0);
+
+        // Iteratively expand core bounds with legitimate pattern blocks while rejecting isolated thin title/footer bars
+        let changed = true;
+        const used = new Uint8Array(validComps.length);
+        used[0] = 1;
+        while (changed) {
+          changed = false;
+          for (let i = 0; i < validComps.length; i++) {
+            if (used[i]) continue;
+            const c = validComps[i];
+            const cw = c.maxX - c.minX + 1;
+            const ch = c.maxY - c.minY + 1;
+            const gapX = Math.max(0, c.minX - coreMaxX, coreMinX - c.maxX);
+            const gapY = Math.max(0, c.minY - coreMaxY, coreMinY - c.maxY);
+            // Reject thin elongated header/footer bars sitting far outside the pattern in Y or X
+            const isHeaderBar = (ch < roiH * 0.045 && cw > ch * 4 && gapY > roiH * 0.06 && c.area < totalValidArea * 0.08);
+            const isSideLabel = (cw < roiW * 0.045 && ch > cw * 4 && gapX > roiW * 0.06 && c.area < totalValidArea * 0.08);
+            const isIsolatedFooterBox = (c.area < totalValidArea * 0.02 && (gapY > roiH * 0.05 || gapX > roiW * 0.05) && ch < roiH * 0.04);
+            if (isHeaderBar || isSideLabel || isIsolatedFooterBox) continue;
+            used[i] = 1;
+            if (c.minX < coreMinX) coreMinX = c.minX;
+            if (c.maxX > coreMaxX) coreMaxX = c.maxX;
+            if (c.minY < coreMinY) coreMinY = c.minY;
+            if (c.maxY > coreMaxY) coreMaxY = c.maxY;
+            changed = true;
+          }
+        }
+
+        const patternPts = [];
+        for (let i = 0; i < validComps.length; i++) {
+          if (!used[i]) continue;
+          const pix = validComps[i].pix;
+          for (let k = 0; k < pix.length; k++) {
+            const idx = pix[k];
+            keptMask[idx] = 1;
+            const px = idx % width;
+            patternPts.push({ x: px, y: (idx - px) / width });
+          }
+        }
+        if (patternPts.length < 40) return null;
+
+        // Estimate dominant block-edge orientation angle in [-20°, +20°] (0.25° bins, folded mod 90°)
+        const binCount = 161; // -20.0° .. +20.0° in 0.25° steps
+        const angHist = new Float64Array(binCount);
+        for (let y = Math.max(1, coreMinY - 1); y <= Math.min(height - 2, coreMaxY + 1); y++) {
+          const ym = (y - 1) * width, y0 = y * width, yp = (y + 1) * width;
+          for (let x = Math.max(1, coreMinX - 1); x <= Math.min(width - 2, coreMaxX + 1); x++) {
+            if (!keptMask[y0 + x] && !keptMask[y0 + x - 1] && !keptMask[y0 + x + 1] && !keptMask[ym + x] && !keptMask[yp + x]) continue;
+            const gx = -smooth[ym + x - 1] + smooth[ym + x + 1] - 2 * smooth[y0 + x - 1] + 2 * smooth[y0 + x + 1] - smooth[yp + x - 1] + smooth[yp + x + 1];
+            const gy = -smooth[ym + x - 1] - 2 * smooth[ym + x] - smooth[ym + x + 1] + smooth[yp + x - 1] + 2 * smooth[yp + x] + smooth[yp + x + 1];
+            const mag = Math.hypot(gx, gy);
+            if (mag < 45) continue;
+            let deg = ((Math.atan2(gy, gx) * 180 / Math.PI) % 90 + 90) % 90;
+            if (deg > 45) deg -= 90;
+            if (deg >= -20 && deg <= 20) {
+              const bin = Math.round((deg + 20) * 4);
+              if (bin >= 0 && bin < binCount) angHist[bin] += mag;
+            }
+          }
+        }
+
+        // Smooth orientation histogram & pick peak
+        let bestBin = 80, bestAngVal = 0;
+        for (let b = 1; b < binCount - 1; b++) {
+          const s = angHist[b - 1] + 2 * angHist[b] + angHist[b + 1];
+          if (s > bestAngVal) { bestAngVal = s; bestBin = b; }
+        }
+        let angleDeg = bestBin * 0.25 - 20;
+        // Snap tiny noise angles (< 0.45°) to exact 0°
+        if (Math.abs(angleDeg) < 0.45) angleDeg = 0;
+        const rad = (angleDeg * Math.PI) / 180;
+        const cosA = Math.cos(rad);
+        const sinA = Math.sin(rad);
+
+        // Project all kept filet pattern pixels onto rotated (u, v) axes
+        let uMin = Infinity, uMax = -Infinity, vMin = Infinity, vMax = -Infinity;
+        for (let i = 0; i < patternPts.length; i++) {
+          const p = patternPts[i];
+          const u = p.x * cosA + p.y * sinA;
+          const v = -p.x * sinA + p.y * cosA;
+          if (u < uMin) uMin = u;
+          if (u > uMax) uMax = u;
+          if (v < vMin) vMin = v;
+          if (v > vMax) vMax = v;
+        }
+        // Account for 1px pixel footprint (+0.5 outward on max side)
+        uMax += 1;
+        vMax += 1;
+
+        const toXY = (u, v) => ({
+          x: Math.max(0, Math.min(width - 1, u * cosA - v * sinA)),
+          y: Math.max(0, Math.min(height - 1, u * sinA + v * cosA))
+        });
+
+        const quad = [
+          toXY(uMin, vMin), // TL
+          toXY(uMax, vMin), // TR
+          toXY(uMin, vMax), // BL
+          toXY(uMax, vMax)  // BR
+        ];
+        if (!isValidQuad(quad)) return null;
+        return { quad, angleDeg, patternPts };
+      };
+
+      // =====================================================================
       // HIGH-RES REFINEMENT & GRID SIZE ESTIMATION (Preserves Fine 4-5px Cells)
       // =====================================================================
       const buildHiResGray = () => {
@@ -2361,15 +2616,158 @@ document.addEventListener('DOMContentLoaded', () => {
         };
 
         const preferGrid = (currentPatternType === 'cross_stitch' || currentPatternType === 'filet');
+        const gradXComp = compressProfile(gradX);
+        const gradYComp = compressProfile(gradY);
+
+        // Dedicated Edge-Position Circular Coherence lattice estimator for Crochet Filet:
+        // Works on BOTH gridded AND gridless filet charts (where merged solid blocks only produce
+        // step-edge transitions at a subset of gridlines, fooling standard ACF into motif multiples).
+        const estimateFiletEdgeLattice = () => {
+          const edgeX = new Float64Array(warpW);
+          const edgeY = new Float64Array(warpH);
+          const posEdgeX = new Float64Array(warpW);
+          const posEdgeY = new Float64Array(warpH);
+          for (let y = yPad; y < warpH - yPad; y++) {
+            const r = y * warpW;
+            for (let x = 0; x < warpW - 1; x++) {
+              const diff = invert ? (rect[r + x + 1] - rect[r + x]) : (rect[r + x] - rect[r + x + 1]);
+              const d = Math.abs(diff);
+              if (d > 18) edgeX[x] += d;
+              if (diff > 18) posEdgeX[x] += diff;
+            }
+          }
+          for (let x = xPad; x < warpW - xPad; x++) {
+            for (let y = 0; y < warpH - 1; y++) {
+              const diff = invert ? (rect[(y + 1) * warpW + x] - rect[y * warpW + x]) : (rect[y * warpW + x] - rect[(y + 1) * warpW + x]);
+              const d = Math.abs(diff);
+              if (d > 18) edgeY[y] += d;
+              if (diff > 18) posEdgeY[y] += diff;
+            }
+          }
+
+          const extractEdgePeaks = (sig, L, includeAnchors = true) => {
+            let maxV = 0;
+            for (let i = 2; i < L - 2; i++) if (sig[i] > maxV) maxV = sig[i];
+            if (maxV < 120) return null;
+            const thresh = maxV * 0.08;
+            const nmsR = Math.max(3, Math.floor(L / 130));
+            const rawPeaks = [];
+            for (let i = 2; i < L - 2; i++) {
+              const v = sig[i];
+              if (v < thresh || v < sig[i - 1] || v < sig[i + 1]) continue;
+              // Local maximum within +-nmsR
+              let isMax = true;
+              const lo = Math.max(1, i - nmsR);
+              const hi = Math.min(L - 2, i + nmsR);
+              for (let j = lo; j <= hi; j++) {
+                if (sig[j] > v || (sig[j] === v && j < i)) { isMax = false; break; }
+              }
+              if (!isMax) continue;
+              // Sub-pixel centroid around i (+0.5 because forward diff between i and i+1 sits at i+0.5)
+              const wL = sig[i - 1], wC = v, wR = sig[i + 1];
+              const wSum = wL + wC + wR;
+              const pos = (i + 0.5) + (wSum > 0 ? (wR - wL) / wSum : 0);
+              rawPeaks.push({ pos, val: v });
+            }
+            if (rawPeaks.length < 3) return null;
+            const vals = rawPeaks.map(p => p.val).sort((a, b) => a - b);
+            const medVal = vals[Math.floor(vals.length * 0.5)] || maxV * 0.3;
+            const scale = Math.max(80, medVal * 0.4);
+            const peaks = rawPeaks.map(p => ({ pos: p.pos, w: Math.log1p(p.val / scale) }));
+            if (includeAnchors) {
+              // Anchor quad boundaries 0 and L as cell edges
+              const anchorW = Math.log1p(medVal / scale);
+              peaks.push({ pos: 0, w: anchorW }, { pos: L, w: anchorW });
+            }
+            return peaks;
+          };
+
+          const solveLatticeAxis = (peaks, L, minC, maxC) => {
+            if (!peaks || peaks.length < 4) return null;
+            const maxAllowedC = Math.min(maxC, Math.floor(L / 5.5));
+            if (maxAllowedC < minC) return null;
+
+            let totalW = 0;
+            for (const p of peaks) totalW += p.w;
+            if (totalW <= 0) return null;
+
+            const scored = [];
+            let bestR = 0;
+            for (let C = minC; C <= maxAllowedC; C++) {
+              const P = L / C;
+              const k = (2 * Math.PI) / P;
+              let cosS = 0, sinS = 0;
+              for (let i = 0; i < peaks.length; i++) {
+                const a = peaks[i].pos * k;
+                cosS += peaks[i].w * Math.cos(a);
+                sinS += peaks[i].w * Math.sin(a);
+              }
+              const R = Math.hypot(cosS, sinS) / totalW;
+              if (R < 0.74) continue;
+              let phi = (Math.atan2(sinS, cosS) / (2 * Math.PI)) * P;
+              if (phi < 0) phi += P;
+              let alignedW = 0;
+              const tol = P * 0.19;
+              for (let i = 0; i < peaks.length; i++) {
+                let rem = (peaks[i].pos - phi) % P;
+                if (rem < 0) rem += P;
+                const dist = Math.min(rem, P - rem);
+                if (dist <= tol) alignedW += peaks[i].w;
+              }
+              const alignedFrac = alignedW / totalW;
+              if (alignedFrac >= 0.78) {
+                if (R > bestR) bestR = R;
+                scored.push({ count: C, pitch: P, R, alignedFrac });
+              }
+            }
+            if (scored.length === 0 || bestR < 0.78) return null;
+            // Pick smallest fundamental C that cleanly aligns >=85% of edges (prevents gapped filet
+            // squares from over-splitting into tiny gap-width multiples like 5*C), falling back to bestR*0.90.
+            let chosen = scored.find(s => s.R >= 0.78 && s.alignedFrac >= 0.85);
+            if (!chosen) {
+              const strongCut = Math.max(0.78, bestR * 0.90);
+              chosen = scored.find(s => s.R >= strongCut) || null;
+            }
+            return chosen ? { count: chosen.count, pitch: chosen.pitch, confidence: chosen.R, alignedFrac: chosen.alignedFrac, scored } : null;
+          };
+
+          const pickLattice = (uSig, pSig, L, minC, maxC) => {
+            const latU = solveLatticeAxis(extractEdgePeaks(uSig, L, true), L, minC, maxC);
+            const latP = solveLatticeAxis(extractEdgePeaks(pSig, L, false), L, minC, maxC);
+            if (latP && latP.confidence >= 0.82 && latP.alignedFrac >= 0.85 && (!latU || latU.count >= latP.count * 2)) {
+              return latP;
+            }
+            return latU || latP;
+          };
+
+          let colLat = pickLattice(edgeX, posEdgeX, warpW, 4, 150);
+          let rowLat = pickLattice(edgeY, posEdgeY, warpH, 4, 200);
+
+          // Cross-axis cell aspect reconciliation for lattice candidates
+          if (colLat && rowLat) {
+            const ratio = rowLat.pitch / colLat.pitch;
+            if (ratio > 1.75) {
+              const near = rowLat.scored.find(s => s.pitch >= colLat.pitch * 0.65 && s.pitch <= colLat.pitch * 1.55 && s.R >= 0.76);
+              if (near) rowLat = { count: near.count, pitch: near.pitch, confidence: near.R, scored: rowLat.scored };
+            } else if (ratio < 0.57) {
+              const near = colLat.scored.find(s => s.pitch >= rowLat.pitch * 0.65 && s.pitch <= rowLat.pitch * 1.55 && s.R >= 0.76);
+              if (near) colLat = { count: near.count, pitch: near.pitch, confidence: near.R, scored: colLat.scored };
+            }
+          }
+          return { colLat, rowLat };
+        };
+
+        const filetLattice = (currentPatternType === 'filet') ? estimateFiletEdgeLattice() : { colLat: null, rowLat: null };
+
         const colLineEst = estimateAxis(lineXComp, 4, 220, 3, 3);
-        const colGradEst = estimateAxis(gradX, 4, 200, 4, 5);
+        const colGradEst = estimateAxis(gradXComp, 4, 200, 4, 5);
         const colMarkEst = estimateAxis(markXComp, 4, 200, 4, 5);
         const rowLineEst = estimateAxis(lineYComp, 4, 450, 3, 3);
-        const rowGradEst = estimateAxis(gradY, 4, 400, 4, 5);
+        const rowGradEst = estimateAxis(gradYComp, 4, 400, 4, 5);
         const rowMarkEst = estimateAxis(markYComp, 4, 400, 4, 5);
 
-        let colEst = pickBestAxis(colLineEst, colGradEst, colMarkEst, preferGrid);
-        let rowEst = pickBestAxis(rowLineEst, rowGradEst, rowMarkEst, preferGrid);
+        let colEst = filetLattice.colLat || pickBestAxis(colLineEst, colGradEst, colMarkEst, preferGrid);
+        let rowEst = filetLattice.rowLat || pickBestAxis(rowLineEst, rowGradEst, rowMarkEst, preferGrid);
 
         // Cross-axis cell aspect ratio sanity check: real grid cells are roughly 0.6x..2.0x square.
         const findNearCandidate = (ests, refPitch, minAcf) => {
@@ -2424,7 +2822,67 @@ document.addEventListener('DOMContentLoaded', () => {
       let detected = null;
       let methodLabel = '';
 
-      if (currentPatternType === 'cross_stitch' || currentPatternType === 'filet') {
+      if (currentPatternType === 'filet') {
+        const gridQuad = detectGridFrame();
+        const filetInfo = detectFiletPatternQuad();
+
+        if (gridQuad && filetInfo) {
+          // Verify gridQuad actually covers the full filet pattern (gridless disconnected motifs
+          // or tilted scans can cause axis-aligned detectGridFrame to crop only a sub-region).
+          const poly = [gridQuad[0], gridQuad[1], gridQuad[3], gridQuad[2]]; // CW TL->TR->BR->BL
+          let areaSign = 0;
+          for (let e = 0; e < 4; e++) {
+            const a = poly[e], b = poly[(e + 1) % 4];
+            areaSign += (b.x - a.x) * (b.y + a.y);
+          }
+          const dir = areaSign <= 0 ? -1 : 1;
+          const edgeNorms = [];
+          for (let e = 0; e < 4; e++) {
+            const a = poly[e], b = poly[(e + 1) % 4];
+            const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+            edgeNorms.push({ ax: a.x, ay: a.y, dx: (b.x - a.x) / len, dy: (b.y - a.y) / len });
+          }
+
+          let insideCnt = 0;
+          const pts = filetInfo.patternPts;
+          const pStep = Math.max(1, Math.floor(pts.length / 800));
+          let checked = 0;
+          for (let i = 0; i < pts.length; i += pStep) {
+            const p = pts[i];
+            let ok = true;
+            for (let e = 0; e < 4; e++) {
+              const en = edgeNorms[e];
+              const signed = ((p.x - en.ax) * en.dy - (p.y - en.ay) * en.dx) * dir;
+              if (signed < -4) { ok = false; break; }
+            }
+            if (ok) insideCnt++;
+            checked++;
+          }
+          const coverage = checked > 0 ? insideCnt / checked : 1;
+
+          if (coverage >= 0.90 && Math.abs(filetInfo.angleDeg) < 1.5) {
+            detected = gridQuad;
+            methodLabel = 'grid frame';
+          } else {
+            detected = filetInfo.quad;
+            methodLabel = 'filet pattern';
+          }
+        } else if (gridQuad) {
+          detected = gridQuad;
+          methodLabel = 'grid frame';
+        } else if (filetInfo) {
+          detected = filetInfo.quad;
+          methodLabel = 'filet pattern';
+        }
+        if (!detected) {
+          detected = detectCardQuad();
+          if (detected) methodLabel = 'chart contour';
+        }
+        if (!detected) {
+          detected = detectAdaptiveMarksQuad();
+          if (detected) methodLabel = 'pattern bounds';
+        }
+      } else if (currentPatternType === 'cross_stitch') {
         detected = detectGridFrame();
         if (detected) methodLabel = 'grid frame';
         if (!detected) {

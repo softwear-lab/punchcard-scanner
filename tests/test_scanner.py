@@ -348,6 +348,95 @@ def make_extreme_shadow_card(out_dir: str):
     return ("Extreme Shadow Card (16x16)", "punchcard", path, (16, 16))
 
 
+def make_filet_gridless_disconnected(out_dir: str):
+    """Gridless filet chart with disconnected corner ornaments and center motif (22x18)."""
+    W, H = 640, 540
+    img = Image.new("RGB", (W, H), (252, 252, 250))
+    draw = ImageDraw.Draw(img)
+    x0, y0, cols, rows, cell = 90, 80, 22, 18, 20
+    for r in range(rows):
+        for c in range(cols):
+            fill = False
+            if (r in (0, 1, rows - 2, rows - 1)) and (c in (0, 1, cols - 2, cols - 1)):
+                fill = True
+            if 4 <= r <= 13 and 5 <= c <= 16 and abs(c - 10.5) + abs(r - 8.5) <= 5.5 and not (abs(c - 10.5) <= 1.5 and abs(r - 8.5) <= 1.5):
+                fill = True
+            if r in (8, 9) and c in (1, 2, cols - 3, cols - 2):
+                fill = True
+            if fill:
+                draw.rectangle([x0 + c * cell, y0 + r * cell, x0 + (c + 1) * cell - 1, y0 + (r + 1) * cell - 1], fill=(25, 25, 25))
+    path = os.path.join(out_dir, "case13_filet_gridless_disconnected.png")
+    img.save(path)
+    return ("Filet Gridless Disconnected (22x18)", "filet", path, (22, 18))
+
+
+def make_filet_gridless_concentric(out_dir: str):
+    """Gridless concentric filet pattern with mix of 1-cell & 2-cell walls (24x24)."""
+    W, H = 640, 640
+    img = Image.new("RGB", (W, H), (255, 255, 255))
+    draw = ImageDraw.Draw(img)
+    cols, rows, cell = 24, 24, 20
+    for r in range(rows):
+        for c in range(cols):
+            if min(r, c, rows - 1 - r, cols - 1 - c) in (0, 3, 4, 7, 10):
+                draw.rectangle([80 + c * cell, 80 + r * cell, 80 + (c + 1) * cell - 1, 80 + (r + 1) * cell - 1], fill=(20, 20, 20))
+    path = os.path.join(out_dir, "case14_filet_gridless_concentric.png")
+    img.save(path)
+    return ("Filet Gridless Concentric (24x24)", "filet", path, (24, 24))
+
+
+def make_filet_gridless_tilted(out_dir: str):
+    """Gridless filet pattern rotated 3 degrees on white page (20x20)."""
+    W, H = 640, 640
+    img = Image.new("RGB", (W, H), (248, 248, 245))
+    draw = ImageDraw.Draw(img)
+    cols, rows, cell = 20, 20, 22
+    for r in range(rows):
+        for c in range(cols):
+            if (r in (0, rows - 1) and c % 2 == 0) or (c in (0, cols - 1) and r % 2 == 0) or (abs(c - 9.5) + abs(r - 9.5) in (3, 4, 6)):
+                draw.rectangle([100 + c * cell, 100 + r * cell, 100 + (c + 1) * cell - 1, 100 + (r + 1) * cell - 1], fill=(30, 30, 32))
+    img = img.rotate(3.0, resample=Image.BICUBIC, fillcolor=(248, 248, 245))
+    path = os.path.join(out_dir, "case15_filet_gridless_tilted.png")
+    img.save(path)
+    return ("Filet Gridless Tilted 3deg (20x20)", "filet", path, (20, 20))
+
+
+def make_filet_dense_faint_grid(out_dir: str):
+    """Dense solid-black filet chart (>60% filled) with faint gray gridlines (28x22)."""
+    W, H = 720, 600
+    img = Image.new("RGB", (W, H), (242, 238, 228))
+    draw = ImageDraw.Draw(img)
+    cols, rows, cell = 28, 22, 20
+    x0, y0 = 80, 80
+    for r in range(rows):
+        for c in range(cols):
+            is_open = ((c % 4 in (1, 2) and r % 4 in (1, 2)) and 2 <= r <= rows - 3 and 2 <= c <= cols - 3) or (abs(c - 14) + abs(r - 11) <= 3)
+            if not is_open:
+                draw.rectangle([x0 + c * cell, y0 + r * cell, x0 + (c + 1) * cell - 1, y0 + (r + 1) * cell - 1], fill=(35, 33, 30))
+    for c in range(cols + 1):
+        draw.line([(x0 + c * cell, y0), (x0 + c * cell, y0 + rows * cell)], fill=(190, 185, 178), width=1)
+    for r in range(rows + 1):
+        draw.line([(x0, y0 + r * cell), (x0 + cols * cell, y0 + r * cell)], fill=(190, 185, 178), width=1)
+    path = os.path.join(out_dir, "case16_filet_dense_faintgrid.png")
+    img.save(path)
+    return ("Filet Dense Black+FaintGrid (28x22)", "filet", path, (28, 22))
+
+
+def make_filet_gapped_squares(out_dir: str):
+    """Gridless filet chart with slightly gapped individual squares (20x16)."""
+    W, H = 560, 480
+    img = Image.new("RGB", (W, H), (252, 252, 250))
+    draw = ImageDraw.Draw(img)
+    x0, y0, cols, rows, cell = 80, 80, 20, 16, 20
+    for r in range(rows):
+        for c in range(cols):
+            if r in (0, rows - 1) or c in (0, cols - 1) or (abs(c - 9.5) + abs(r - 7.5) in (2.0, 3.0, 4.0)):
+                draw.rectangle([x0 + c * cell + 2, y0 + r * cell + 2, x0 + (c + 1) * cell - 3, y0 + (r + 1) * cell - 3], fill=(30, 30, 32))
+    path = os.path.join(out_dir, "case17_filet_gapped_squares.png")
+    img.save(path)
+    return ("Filet Gridless Gapped (20x16)", "filet", path, (20, 16))
+
+
 # ---------------------------------------------------------------------------
 # Local HTTP Server Helper
 # ---------------------------------------------------------------------------
@@ -414,7 +503,12 @@ def run_suite():
                 make_rect_gauge_card(tmp_dir),
                 make_dense_fine_grid_89x149(tmp_dir),
                 make_low_contrast_card(tmp_dir),
-                make_extreme_shadow_card(tmp_dir),
+                make_filet_gridless_disconnected(tmp_dir),
+                make_filet_gridless_concentric(tmp_dir),
+                make_filet_gridless_tilted(tmp_dir),
+                make_filet_dense_faint_grid(tmp_dir),
+                make_filet_gapped_squares(tmp_dir),
+                make_extreme_shadow_card(tmp_dir),  # keep last so shadow recovery check runs on it
             ]
 
             with sync_playwright() as p:
