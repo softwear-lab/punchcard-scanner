@@ -91,6 +91,15 @@ python3 tests/test_scanner.py --image /path/to/chart.jpg --mode cross_stitch --e
 
 ---
 
+## Agent Skill & CLI Automation
+
+A headless CLI runner and AI agent skill (`punchcard-chart-scanner`) powered by this repository are maintained in [softwear-lab/machine-knitting-workspace](https://github.com/softwear-lab/machine-knitting-workspace):
+
+- **Agent Skill**: [`.agents/skills/punchcard-chart-scanner`](https://github.com/softwear-lab/machine-knitting-workspace/tree/main/.agents/skills/punchcard-chart-scanner) — scans punchcard, cross-stitch, or crochet filet photos with Auto-Detect and Auto-Adjust Sliders enabled by default, and offers optional Auto-Enhance Contrast after the initial output.
+- **CLI Runner**: [`tools/punchcard_chart_scanner.py`](https://github.com/softwear-lab/machine-knitting-workspace/blob/main/tools/punchcard_chart_scanner.py) — exports exact 1-to-1 pixel binary PNGs plus a side-by-side preview screenshot for automated Brother KH-930 / KR-850 workflows.
+
+---
+
 ## Project Structure
 
 - [index.html](index.html) — Application markup, pattern selector, grid & tuning controls, workspace canvases, and Help modal.
