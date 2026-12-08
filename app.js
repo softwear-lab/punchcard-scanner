@@ -96,23 +96,200 @@ function setupThemeListeners() {
   });
 }
 
+// --- Bilingual EN / PL Localization Subsystem ---
+const SCANNER_I18N = {
+  en: {
+    setup: 'Setup',
+    change: 'Change',
+    patternType: 'Pattern Type',
+    typePunchcard: 'Punchcard',
+    typeCrossStitch: 'Cross Stitch',
+    typeFilet: 'Filet',
+    gridSize: 'Grid Size',
+    cols: 'Cols',
+    rows: 'Rows',
+    autoDetectBtn: 'Auto-Detect & Tune',
+    fineTune: 'Fine-Tune',
+    autoAdjustSliders: 'Auto-Adjust Sliders',
+    thresholdPunchcard: 'Scan Threshold',
+    thresholdCrossStitch: 'Ink Darkness Threshold',
+    thresholdFilet: 'Fill Darkness Threshold',
+    samplingWidth: 'Sampling Width',
+    markSensitivity: 'Mark Sensitivity',
+    fillCoverage: 'Fill Coverage',
+    borderInsetMargin: 'Border Inset Margin',
+    autoEnhanceContrast: 'Auto-Enhance Contrast',
+    invertPolarity: 'Invert Polarity (Light on Dark)',
+    downloadPng: 'Download Scanned PNG',
+    openInChartGen: 'Open in Chart Generator',
+    help: 'Help',
+    dropPrimary: 'Drop a photo, click to upload, or paste (Ctrl+V)',
+    dropSecondary: 'Auto-detects corners, grid size & threshold locally in your browser',
+    trySample: 'or try a sample 24×40 punchcard',
+    viewSplit: 'Split View',
+    viewSource: 'Source',
+    viewPreview: 'Preview',
+    gridlines: 'Gridlines',
+    editModeActive: 'Edit Mode Active',
+    undo: 'Undo',
+    redo: 'Redo',
+    resetToScan: 'Reset to Scan',
+    scannedPreview: 'Scanned pattern preview',
+    helpTitle: 'How to Use Punchcard Scanner',
+    helpStep1Title: 'Pick Pattern Type & Upload',
+    helpStep1Body: 'Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop, paste (<code>Ctrl+V</code>), or select a photo. Corners, grid dimensions, and optimal thresholds are detected automatically.',
+    helpStep2Title: 'Check Alignment & Grid Size',
+    helpStep2Body: 'Drag the TL, TR, BL, BR corner pins on the <strong>Source</strong> panel or adjust <strong>Cols / Rows</strong> if needed. Switch to <strong>Source</strong> view for full-width alignment.',
+    helpStep3Title: 'Fine-Tune & Edit Stitches',
+    helpStep3Body: 'Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in the <strong>Preview</strong> to manually toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).',
+    helpStep4Title: 'Export 1-bit PNG',
+    helpStep4Body: 'Download a 1-to-1 pixel B&amp;W PNG at your exact Columns &times; Rows dimensions, ready for Brother KH-930 / img2track or AYAB.',
+    toastRotated: 'Rotated photo 90° clockwise',
+    toastPasted: 'Pasted image from clipboard',
+    toastRestored: 'Restored previous scan session',
+    toastSentToChartGen: 'Sent scanned chart to Knitting Chart Generator'
+  },
+  pl: {
+    setup: 'Ustawienia',
+    change: 'Zmień',
+    patternType: 'Typ Wzoru',
+    typePunchcard: 'Karta',
+    typeCrossStitch: 'Haft krzyż.',
+    typeFilet: 'Siatkowy',
+    gridSize: 'Rozmiar Siatki',
+    cols: 'Kol.',
+    rows: 'Rz.',
+    autoDetectBtn: 'Wykryj i Dopasuj',
+    fineTune: 'Dostrajanie',
+    autoAdjustSliders: 'Auto-Dopasuj Suwaki',
+    thresholdPunchcard: 'Próg Skanowania',
+    thresholdCrossStitch: 'Próg Ciemności Tuszu',
+    thresholdFilet: 'Próg Wypełnienia',
+    samplingWidth: 'Promień Próbkowania',
+    markSensitivity: 'Czułość Znaków',
+    fillCoverage: 'Pokrycie Kratki',
+    borderInsetMargin: 'Margines Od Siatki',
+    autoEnhanceContrast: 'Auto-Kontrast (Cienie)',
+    invertPolarity: 'Odwróć Polaryzację (Jasne na Ciemnym)',
+    downloadPng: 'Pobierz PNG 1-bit',
+    openInChartGen: 'Otwórz w Generatorze Schematów',
+    help: 'Pomoc',
+    dropPrimary: 'Upuść zdjęcie, kliknij aby wgrać lub wklej (Ctrl+V)',
+    dropSecondary: 'Automatycznie wykrywa rogi, rozmiar siatki i próg lokalnie w przeglądarce',
+    trySample: 'lub wypróbuj przykładową kartę 24×40',
+    viewSplit: 'Podzielony',
+    viewSource: 'Źródło',
+    viewPreview: 'Podgląd',
+    gridlines: 'Siatka',
+    editModeActive: 'Tryb Edycji Aktywny',
+    undo: 'Cofnij',
+    redo: 'Ponów',
+    resetToScan: 'Resetuj do Skanu',
+    scannedPreview: 'Podgląd zeskanowanego wzoru',
+    helpTitle: 'Jak Używać Skanera Kart',
+    helpStep1Title: 'Wybierz Typ Wzoru i Wgraj Zdjęcie',
+    helpStep1Body: 'Wybierz <strong>Kartę</strong> (dziurki), <strong>Haft krzyżykowy</strong> (znaki w kratkach) lub <strong>Siatkowy</strong> (wypełnione kratki), a następnie upuść, wklej (<code>Ctrl+V</code>) lub wybierz zdjęcie. Rogi, wymiary i progi zostaną wykryte automatycznie.',
+    helpStep2Title: 'Sprawdź Dopasowanie i Wymiary',
+    helpStep2Body: 'Przeciągnij pinezki rogów TL, TR, BL, BR na panelu <strong>Źródło</strong> lub popraw <strong>Kol. / Rz.</strong> w razie potrzeby. Przełącz na widok <strong>Źródło</strong> dla pełnej szerokości.',
+    helpStep3Title: 'Dostrój i Edytuj Oczka',
+    helpStep3Body: 'Rozwiń <strong>Dostrajanie</strong>, aby zmienić próg, promień/margines, <strong>Auto-Kontrast</strong> (dla zdjęć w cieniu) lub <strong>Odwróć Polaryzację</strong>. Kliknij lub przeciągnij kratki w <strong>Podglądzie</strong>, aby ręcznie przełączać oczka (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).',
+    helpStep4Title: 'Eksportuj PNG 1-bit',
+    helpStep4Body: 'Pobierz czarno-białe PNG 1-do-1 o dokładnych wymiarach Kolumny &times; Rzędy, gotowe dla Brother KH-930 / img2track lub AYAB.',
+    toastRotated: 'Obrócono zdjęcie o 90° w prawo',
+    toastPasted: 'Wklejono obraz ze schowka',
+    toastRestored: 'Przywrócono poprzednią sesję skanowania',
+    toastSentToChartGen: 'Wysłano skan do Generatora Schematów'
+  }
+};
+
+let currentScannerLang = 'en';
+
+function tScanner(key) {
+  const dict = SCANNER_I18N[currentScannerLang] || SCANNER_I18N.en;
+  return dict[key] || SCANNER_I18N.en[key] || key;
+}
+
+function applyScannerLanguage(lang, broadcast = false) {
+  const normalized = lang === 'pl' ? 'pl' : 'en';
+  currentScannerLang = normalized;
+  document.documentElement.lang = normalized;
+
+  try {
+    localStorage.setItem('softwear-lang', normalized);
+  } catch (e) {}
+
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key) el.textContent = tScanner(key);
+  });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => {
+    const key = el.getAttribute('data-i18n-html');
+    if (key) el.innerHTML = tScanner(key);
+  });
+
+  document.querySelectorAll('.lang-toggle-btn').forEach(btn => {
+    btn.textContent = normalized.toUpperCase();
+    btn.title = normalized === 'pl' ? 'Switch to English (EN)' : 'Przełącz na Polski (PL)';
+  });
+
+  if (typeof window.onScannerLangChange === 'function') {
+    try { window.onScannerLangChange(normalized); } catch (e) {}
+  }
+
+  if (broadcast) {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'lang-change', lang: normalized }, '*');
+      }
+    } catch (e) {}
+  }
+}
+
+function toggleScannerLanguage() {
+  applyScannerLanguage(currentScannerLang === 'pl' ? 'en' : 'pl', true);
+}
+
+function initScannerLanguage() {
+  let saved = 'en';
+  try {
+    const stored = localStorage.getItem('softwear-lang');
+    if (stored === 'en' || stored === 'pl') saved = stored;
+  } catch (e) {}
+  applyScannerLanguage(saved, false);
+  document.querySelectorAll('.lang-toggle-btn').forEach(btn => {
+    btn.onclick = toggleScannerLanguage;
+  });
+}
+
+window.applyScannerLanguage = applyScannerLanguage;
+window.toggleScannerLanguage = toggleScannerLanguage;
+
 window.addEventListener('storage', (e) => {
   if (e.key === 'theme' && (e.newValue === 'light' || e.newValue === 'dark')) {
     applyTheme(e.newValue);
+  } else if (e.key === 'softwear-lang' && (e.newValue === 'en' || e.newValue === 'pl')) {
+    applyScannerLanguage(e.newValue, false);
   }
 });
 
 window.addEventListener('message', (e) => {
-  if (e.data && e.data.type === 'theme-change' && (e.data.theme === 'light' || e.data.theme === 'dark')) {
+  if (!e.data) return;
+  if (e.data.type === 'theme-change' && (e.data.theme === 'light' || e.data.theme === 'dark')) {
     applyTheme(e.data.theme);
+  } else if (e.data.type === 'lang-change' && (e.data.lang === 'en' || e.data.lang === 'pl')) {
+    applyScannerLanguage(e.data.lang, false);
   }
 });
 
 initTheme();
 if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', setupThemeListeners);
+  document.addEventListener('DOMContentLoaded', () => {
+    setupThemeListeners();
+    initScannerLanguage();
+  });
 } else {
   setupThemeListeners();
+  initScannerLanguage();
 }
 window.addEventListener('load', setupThemeListeners);
 
@@ -137,6 +314,10 @@ document.addEventListener('DOMContentLoaded', () => {
   let openDrawer = null;
   let closeDrawer = null;
   let currentPatternType = 'punchcard';
+  let currentImageDataUrl = null;
+  let currentFileName = 'punchcard-photo.png';
+  let currentFileSize = 0;
+  let isRestoringSession = false;
 
   // Edit Mode Undo / Redo History
   const MAX_HISTORY = 50;
@@ -190,6 +371,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const canvasDigiSource = document.getElementById('canvas-digitizer-source');
   const canvasDigiPreview = document.getElementById('canvas-digitizer-preview');
   const btnDownloadDigitized = document.getElementById('btn-download-digitized');
+  const btnSendToChartGen = document.getElementById('btn-send-to-chartgen');
+  const btnRotateImage = document.getElementById('btn-rotate-image');
+  const btnTrySample = document.getElementById('btn-try-sample');
   const toast = document.getElementById('toast');
   const editModeStatus = document.getElementById('edit-mode-status');
   const btnResetScan = document.getElementById('btn-reset-scan');
@@ -201,6 +385,18 @@ document.addEventListener('DOMContentLoaded', () => {
   const exportDimNote = document.getElementById('export-dim-note');
   const workspaceDimBadge = document.getElementById('workspace-dim-badge');
   const visualizerGrid = document.getElementById('visualizer-grid');
+
+  function updateThresholdLabelForType(type) {
+    if (!lblThreshold) return;
+    if (type === 'cross_stitch') lblThreshold.textContent = tScanner('thresholdCrossStitch');
+    else if (type === 'filet') lblThreshold.textContent = tScanner('thresholdFilet');
+    else lblThreshold.textContent = tScanner('thresholdPunchcard');
+  }
+
+  window.onScannerLangChange = () => {
+    updateThresholdLabelForType(currentPatternType);
+  };
+  updateThresholdLabelForType(currentPatternType);
 
   function updateDimensionReadouts() {
     const cols = parseInt(digiColsInput ? digiColsInput.value : 24) || 24;
@@ -230,6 +426,7 @@ document.addEventListener('DOMContentLoaded', () => {
     drawGridToCanvas(digitizedGrid, canvasDigiPreview);
     applyPreviewZoom(previewZoom);
     updateHistoryButtons();
+    scheduleSessionSave();
   }
 
   function redoEdit() {
@@ -239,6 +436,7 @@ document.addEventListener('DOMContentLoaded', () => {
     drawGridToCanvas(digitizedGrid, canvasDigiPreview);
     applyPreviewZoom(previewZoom);
     updateHistoryButtons();
+    scheduleSessionSave();
   }
 
   if (btnUndoEdit) btnUndoEdit.addEventListener('click', undoEdit);
@@ -426,8 +624,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   updateFineTuneBadge();
 
-  function setPatternType(newType) {
-    if (newType === currentPatternType) return;
+  function setPatternType(newType, opts = {}) {
+    const force = Boolean(opts.force);
+    const silent = Boolean(opts.silent);
+    if (!force && newType === currentPatternType) return;
     currentPatternType = newType;
 
     patternTypeCards.forEach(card => {
@@ -443,38 +643,40 @@ document.addEventListener('DOMContentLoaded', () => {
       pill.setAttribute('aria-checked', isMatch ? 'true' : 'false');
     });
 
+    updateThresholdLabelForType(newType);
+
     if (newType === 'punchcard') {
-      if (lblThreshold) lblThreshold.textContent = 'Scan Threshold';
       if (controlRadius) controlRadius.classList.remove('hidden');
       if (controlSensitivity) controlSensitivity.classList.add('hidden');
       if (controlCoverage) controlCoverage.classList.add('hidden');
       if (controlMargin) controlMargin.classList.add('hidden');
     } else if (newType === 'cross_stitch') {
-      if (lblThreshold) lblThreshold.textContent = 'Ink Darkness Threshold';
       if (controlRadius) controlRadius.classList.add('hidden');
       if (controlSensitivity) controlSensitivity.classList.remove('hidden');
       if (controlCoverage) controlCoverage.classList.add('hidden');
       if (controlMargin) controlMargin.classList.remove('hidden');
     } else if (newType === 'filet') {
-      if (lblThreshold) lblThreshold.textContent = 'Fill Darkness Threshold';
       if (controlRadius) controlRadius.classList.add('hidden');
       if (controlSensitivity) controlSensitivity.classList.add('hidden');
       if (controlCoverage) controlCoverage.classList.remove('hidden');
       if (controlMargin) controlMargin.classList.remove('hidden');
     }
 
-    if (digiImage) {
+    if (digiImage && !opts.skipDigitize) {
       const tuned = !isEdited ? autoAdjustSliders({ silent: true }) : null;
       if (!tuned) digitize();
       drawDigitizerOverlay();
+      scheduleSessionSave();
     }
 
-    const typeLabels = {
-      punchcard: 'Punchcard (Holes)',
-      cross_stitch: 'Cross Stitch (X in square)',
-      filet: 'Crochet Filet (Filled square)'
-    };
-    showToast(`Mode: ${typeLabels[newType] || newType}`, 'info');
+    if (!silent) {
+      const typeLabels = {
+        punchcard: 'Punchcard (Holes)',
+        cross_stitch: 'Cross Stitch (X in square)',
+        filet: 'Crochet Filet (Filled square)'
+      };
+      showToast(`Mode: ${typeLabels[newType] || newType}`, 'info');
+    }
   }
 
   patternTypeCards.forEach(card => {
@@ -546,50 +748,119 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
+  function loadImageFromDataUrl(dataUrl, filename, size, options = {}) {
+    const img = new Image();
+    img.onload = () => {
+      digiImage = img;
+      currentImageDataUrl = dataUrl;
+      currentFileName = filename || 'punchcard-photo.png';
+      currentFileSize = size || Math.round(dataUrl.length * 0.75);
+      updateHasImageState();
+      if (typeof closeDrawer === 'function') closeDrawer();
+
+      const thumbnailImg = document.getElementById('thumbnail-img');
+      const statusFilename = document.getElementById('status-filename');
+      const statusFilesize = document.getElementById('status-filesize');
+      const uploadStatusBox = document.getElementById('upload-status-box');
+
+      if (thumbnailImg) thumbnailImg.src = dataUrl;
+      if (statusFilename) {
+        statusFilename.textContent = currentFileName;
+        statusFilename.title = currentFileName;
+      }
+      if (statusFilesize) statusFilesize.textContent = formatBytes(currentFileSize);
+      if (uploadStatusBox) uploadStatusBox.style.display = 'flex';
+
+      const displayWidth = Math.min(540, img.width);
+      const scale = displayWidth / img.width;
+      canvasDigiSource.width = displayWidth;
+      canvasDigiSource.height = img.height * scale;
+
+      activeDigiHandle = -1;
+      if (btnDownloadDigitized) btnDownloadDigitized.disabled = false;
+      if (btnSendToChartGen) btnSendToChartGen.disabled = false;
+      if (btnRotateImage) btnRotateImage.disabled = false;
+      if (btnAutoDetect) btnAutoDetect.disabled = false;
+      if (btnAutoTune) btnAutoTune.disabled = false;
+
+      if (options.restoreState) {
+        const st = options.restoreState;
+        isRestoringSession = true;
+        try {
+          if (st.patternType) setPatternType(st.patternType, { force: true, silent: true, skipDigitize: true });
+          if (digiColsInput && st.cols) digiColsInput.value = st.cols;
+          if (digiRowsInput && st.rows) digiRowsInput.value = st.rows;
+          if (digiThresholdSlider && st.threshold != null) {
+            digiThresholdSlider.value = st.threshold;
+            if (digiThresholdVal) digiThresholdVal.textContent = String(st.threshold);
+          }
+          if (digiRadiusSlider && st.radius != null) {
+            digiRadiusSlider.value = st.radius;
+            if (digiRadiusVal) digiRadiusVal.textContent = `${st.radius}px`;
+          }
+          if (digiSensitivitySlider && st.sensitivity != null) {
+            digiSensitivitySlider.value = st.sensitivity;
+            if (digiSensitivityVal) digiSensitivityVal.textContent = `${st.sensitivity}%`;
+          }
+          if (digiCoverageSlider && st.coverage != null) {
+            digiCoverageSlider.value = st.coverage;
+            if (digiCoverageVal) digiCoverageVal.textContent = `${st.coverage}%`;
+          }
+          if (digiMarginSlider && st.margin != null) {
+            digiMarginSlider.value = st.margin;
+            if (digiMarginVal) digiMarginVal.textContent = `${st.margin}%`;
+          }
+          if (chkAutoEnhance) chkAutoEnhance.checked = Boolean(st.autoEnhance);
+          if (chkInvert) chkInvert.checked = Boolean(st.invert);
+          updateFineTuneBadge();
+          updateDimensionReadouts();
+
+          if (Array.isArray(st.handles) && st.handles.length === 4) {
+            digiHandles = st.handles.map(h => ({ x: h.x, y: h.y, label: h.label }));
+          } else {
+            detectCorners();
+          }
+
+          clearHistory();
+          if (st.isEdited && Array.isArray(st.editedGrid) && st.editedGrid.length > 0) {
+            setEditMode(true);
+            digitizedGrid = cloneGrid(st.editedGrid);
+            drawGridToCanvas(digitizedGrid, canvasDigiPreview);
+            applyPreviewZoom(previewZoom);
+          } else {
+            setEditMode(false);
+            digitize();
+          }
+          drawDigitizerOverlay();
+          applySourceZoom(1.0);
+          updateZoomButtonStates();
+        } finally {
+          isRestoringSession = false;
+        }
+        if (options.toastMessage) showToast(options.toastMessage, 'info');
+        return;
+      }
+
+      setEditMode(false);
+      clearHistory();
+      detectCorners();
+      applySourceZoom(1.0);
+      updateZoomButtonStates();
+      scheduleSessionSave();
+      if (options.toastMessage) showToast(options.toastMessage, 'success');
+    };
+    img.src = dataUrl;
+  }
+
   function handleDigitizerFile(file) {
-    if (!file.type.startsWith('image/')) {
+    if (!file || !file.type || !file.type.startsWith('image/')) {
       showToast('Please upload a valid image file.', 'error');
       return;
     }
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        digiImage = img;
-        updateHasImageState();
-        if (typeof closeDrawer === 'function') closeDrawer();
-
-        const thumbnailImg = document.getElementById('thumbnail-img');
-        const statusFilename = document.getElementById('status-filename');
-        const statusFilesize = document.getElementById('status-filesize');
-        const uploadStatusBox = document.getElementById('upload-status-box');
-
-        if (thumbnailImg) thumbnailImg.src = e.target.result;
-        if (statusFilename) {
-          statusFilename.textContent = file.name || 'punchcard-photo.png';
-          statusFilename.title = file.name || 'punchcard-photo.png';
-        }
-        if (statusFilesize) statusFilesize.textContent = formatBytes(file.size);
-        if (uploadStatusBox) uploadStatusBox.style.display = 'flex';
-
-        const displayWidth = Math.min(540, img.width);
-        const scale = displayWidth / img.width;
-        canvasDigiSource.width = displayWidth;
-        canvasDigiSource.height = img.height * scale;
-
-        activeDigiHandle = -1;
-        btnDownloadDigitized.disabled = false;
-        if (btnAutoDetect) btnAutoDetect.disabled = false;
-        if (btnAutoTune) btnAutoTune.disabled = false;
-
-        setEditMode(false);
-        clearHistory();
-        detectCorners();
-        applySourceZoom(1.0);
-        updateZoomButtonStates();
-      };
-      img.src = e.target.result;
+      loadImageFromDataUrl(e.target.result, file.name || 'punchcard-photo.png', file.size);
     };
     reader.readAsDataURL(file);
   }
@@ -611,6 +882,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function executeRemoveImage() {
     digiImage = null;
+    currentImageDataUrl = null;
     digiHandles = [];
     digitizedGrid = [];
     setEditMode(false);
@@ -635,6 +907,8 @@ document.addEventListener('DOMContentLoaded', () => {
     if (prevPlaceholder) prevPlaceholder.classList.remove('hidden');
 
     if (btnDownloadDigitized) btnDownloadDigitized.disabled = true;
+    if (btnSendToChartGen) btnSendToChartGen.disabled = true;
+    if (btnRotateImage) btnRotateImage.disabled = true;
     if (btnAutoDetect) btnAutoDetect.disabled = true;
     if (btnAutoTune) btnAutoTune.disabled = true;
 
@@ -644,6 +918,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const fineTuneDetails = document.getElementById('fine-tune-details');
     if (fineTuneDetails) fineTuneDetails.open = false;
 
+    clearSavedSession();
     updateHasImageState();
     updateZoomButtonStates();
     showToast('Photo removed', 'info');
@@ -694,7 +969,10 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function endDrag() {
-    activeDigiHandle = -1;
+    if (activeDigiHandle !== -1) {
+      activeDigiHandle = -1;
+      scheduleSessionSave();
+    }
   }
 
   function getCanvasMousePos(canvas, e) {
@@ -1135,6 +1413,7 @@ document.addEventListener('DOMContentLoaded', () => {
       drawGridToCanvas(digitizedGrid, canvasDigiPreview);
       applyPreviewZoom(previewZoom);
       updateZoomButtonStates();
+      scheduleSessionSave();
     } catch (err) {
       showToast('Scanner error: ' + err.message, 'error');
       console.error(err);
@@ -1180,13 +1459,10 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  // --- Direct PNG Downloader ---
-  btnDownloadDigitized.addEventListener('click', () => {
-    if (digitizedGrid.length === 0) return;
-
-    const cols = parseInt(digiColsInput.value) || 24;
-    const rows = parseInt(digiRowsInput.value) || 60;
-
+  function buildExportPngDataUrl() {
+    if (!digitizedGrid || digitizedGrid.length === 0) return null;
+    const rows = digitizedGrid.length;
+    const cols = digitizedGrid[0].length;
     const exportCanvas = document.createElement('canvas');
     exportCanvas.width = cols;
     exportCanvas.height = rows;
@@ -1205,15 +1481,48 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     ctx.putImageData(imgData, 0, 0);
+    return {
+      dataUrl: exportCanvas.toDataURL('image/png'),
+      cols,
+      rows,
+      filename: `digitized_grid_${cols}x${rows}.png`
+    };
+  }
 
-    const filename = `digitized_grid_${cols}x${rows}.png`;
+  // --- Direct PNG Downloader ---
+  btnDownloadDigitized.addEventListener('click', () => {
+    const exported = buildExportPngDataUrl();
+    if (!exported) return;
+
     const link = document.createElement('a');
-    link.download = filename;
-    link.href = exportCanvas.toDataURL('image/png');
+    link.download = exported.filename;
+    link.href = exported.dataUrl;
     link.click();
 
-    showToast(`Downloaded ${filename}`, 'success');
+    showToast(`Downloaded ${exported.filename}`, 'success');
   });
+
+  // --- Cross-Tool Hub Handoff -> Knitting Chart Generator ---
+  if (btnSendToChartGen) {
+    btnSendToChartGen.addEventListener('click', () => {
+      const exported = buildExportPngDataUrl();
+      if (!exported) return;
+      try {
+        window.parent.postMessage({
+          type: 'open-in-chart-generator',
+          dataUrl: exported.dataUrl,
+          filename: exported.filename,
+          cols: exported.cols,
+          rows: exported.rows,
+          preferOriginal: true
+        }, '*');
+        trackEvent('handoff-to-chart-generator', { cols: exported.cols, rows: exported.rows });
+        showToast(tScanner('toastSentToChartGen'), 'success');
+      } catch (err) {
+        console.error('Chart Generator handoff failed:', err);
+      }
+    });
+  }
 
   // --- Toast Helper ---
   let toastTimeout = null;
@@ -1258,7 +1567,8 @@ document.addEventListener('DOMContentLoaded', () => {
       chkInvert,
       digiFileInput,
       btnAutoDetect,
-      btnAutoTune
+      btnAutoTune,
+      btnRotateImage
     ];
     elementsToDisable.forEach(el => {
       if (el) el.disabled = active;
@@ -3389,6 +3699,7 @@ document.addEventListener('DOMContentLoaded', () => {
       if (undoStack.length > MAX_HISTORY) undoStack.shift();
       redoStack = [];
       updateHistoryButtons();
+      scheduleSessionSave();
     }
     strokeSnapshot = null;
     strokeChanged = false;
@@ -3943,4 +4254,197 @@ document.addEventListener('DOMContentLoaded', () => {
       closeDrawer();
     }
   });
+
+  // ==========================================================================
+  // Phase 1C: Rotate 90°, Sample 24x40 Punchcard, Clipboard Paste & IndexedDB
+  // ==========================================================================
+  const SESSION_DB_NAME = 'SoftwearPunchcardDB';
+  const SESSION_STORE_NAME = 'session';
+  const SESSION_KEY = 'current';
+  let sessionSaveTimer = null;
+
+  function openSessionDB() {
+    return new Promise((resolve, reject) => {
+      if (!window.indexedDB) {
+        reject(new Error('IndexedDB unavailable'));
+        return;
+      }
+      const req = indexedDB.open(SESSION_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains(SESSION_STORE_NAME)) {
+          db.createObjectStore(SESSION_STORE_NAME);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+
+  function saveSessionNow() {
+    if (!digiImage || !currentImageDataUrl || isRestoringSession) return;
+    const payload = {
+      dataUrl: currentImageDataUrl,
+      filename: currentFileName,
+      size: currentFileSize,
+      patternType: currentPatternType,
+      cols: parseInt(digiColsInput ? digiColsInput.value : 24) || 24,
+      rows: parseInt(digiRowsInput ? digiRowsInput.value : 60) || 60,
+      threshold: parseInt(digiThresholdSlider ? digiThresholdSlider.value : 128) || 128,
+      radius: parseInt(digiRadiusSlider ? digiRadiusSlider.value : 3) || 3,
+      sensitivity: parseInt(digiSensitivitySlider ? digiSensitivitySlider.value : 15) || 15,
+      coverage: parseInt(digiCoverageSlider ? digiCoverageSlider.value : 40) || 40,
+      margin: parseInt(digiMarginSlider ? digiMarginSlider.value : 18) || 18,
+      autoEnhance: Boolean(chkAutoEnhance && chkAutoEnhance.checked),
+      invert: Boolean(chkInvert && chkInvert.checked),
+      handles: digiHandles.map(h => ({ x: h.x, y: h.y, label: h.label })),
+      isEdited: Boolean(isEdited),
+      editedGrid: isEdited ? cloneGrid(digitizedGrid) : null,
+      savedAt: Date.now()
+    };
+    openSessionDB().then((db) => {
+      const tx = db.transaction(SESSION_STORE_NAME, 'readwrite');
+      tx.objectStore(SESSION_STORE_NAME).put(payload, SESSION_KEY);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    }).catch(() => {});
+  }
+
+  function scheduleSessionSave() {
+    if (isRestoringSession || !digiImage || !currentImageDataUrl) return;
+    if (sessionSaveTimer) clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(() => {
+      sessionSaveTimer = null;
+      saveSessionNow();
+    }, 250);
+  }
+
+  function clearSavedSession() {
+    if (sessionSaveTimer) {
+      clearTimeout(sessionSaveTimer);
+      sessionSaveTimer = null;
+    }
+    openSessionDB().then((db) => {
+      const tx = db.transaction(SESSION_STORE_NAME, 'readwrite');
+      tx.objectStore(SESSION_STORE_NAME).delete(SESSION_KEY);
+      tx.oncomplete = () => db.close();
+      tx.onerror = () => db.close();
+    }).catch(() => {});
+  }
+
+  function restoreSessionFromIndexedDB() {
+    openSessionDB().then((db) => {
+      const tx = db.transaction(SESSION_STORE_NAME, 'readonly');
+      const req = tx.objectStore(SESSION_STORE_NAME).get(SESSION_KEY);
+      req.onsuccess = () => {
+        const saved = req.result;
+        db.close();
+        if (saved && saved.dataUrl && !digiImage) {
+          loadImageFromDataUrl(saved.dataUrl, saved.filename, saved.size, {
+            restoreState: saved,
+            toastMessage: tScanner('toastRestored')
+          });
+        }
+      };
+      req.onerror = () => db.close();
+    }).catch(() => {});
+  }
+
+  function rotateImage90() {
+    if (!digiImage || isEdited) return;
+    const rotCanvas = document.createElement('canvas');
+    rotCanvas.width = digiImage.height;
+    rotCanvas.height = digiImage.width;
+    const rCtx = rotCanvas.getContext('2d');
+    rCtx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+    rCtx.rotate(Math.PI / 2);
+    rCtx.drawImage(digiImage, -digiImage.width / 2, -digiImage.height / 2);
+    const rotatedDataUrl = rotCanvas.toDataURL('image/png');
+    trackEvent('rotate-image-90');
+    loadImageFromDataUrl(rotatedDataUrl, currentFileName, currentFileSize, {
+      toastMessage: tScanner('toastRotated')
+    });
+  }
+
+  if (btnRotateImage) {
+    btnRotateImage.addEventListener('click', rotateImage90);
+  }
+
+  function loadSamplePunchcard() {
+    const W = 640;
+    const H = 720;
+    const sampleCanvas = document.createElement('canvas');
+    sampleCanvas.width = W;
+    sampleCanvas.height = H;
+    const ctx = sampleCanvas.getContext('2d');
+
+    // Dark desk background for high-contrast card boundary
+    ctx.fillStyle = '#1e2228';
+    ctx.fillRect(0, 0, W, H);
+
+    // Brother 24x40 punchcard body (matches exact knit-gauge rectangle proportions)
+    const x0 = 104;
+    const y0 = 100;
+    const cols = 24;
+    const rows = 40;
+    const cellW = 18;
+    const cellH = 13;
+    const cardW = cols * cellW;
+    const cardH = rows * cellH;
+
+    ctx.fillStyle = '#eee4cd';
+    ctx.fillRect(x0, y0, cardW, cardH);
+
+    // Classic 8-stitch Fair Isle diamond + trellis motif punched cleanly across 24x40
+    ctx.fillStyle = '#1c1e23';
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const d = Math.abs((c % 8) - 4) + Math.abs((r % 8) - 4);
+        const punched = (d === 2 || d === 3 || ((c + r) % 4 === 0 && (r % 8 === 0 || c % 8 === 0)));
+        if (punched) {
+          const cx = x0 + (c + 0.5) * cellW;
+          const cy = y0 + (r + 0.5) * cellH;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy, 4.2, 3.6, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    const dataUrl = sampleCanvas.toDataURL('image/png');
+    setPatternType('punchcard', { silent: true });
+    trackEvent('load-sample-punchcard');
+    loadImageFromDataUrl(dataUrl, 'sample-punchcard-24x40.png', Math.round(dataUrl.length * 0.75));
+  }
+
+  if (btnTrySample) {
+    btnTrySample.addEventListener('click', loadSamplePunchcard);
+  }
+
+  // Global Ctrl+V / Cmd+V clipboard image paste
+  window.addEventListener('paste', (e) => {
+    if (isEdited) return;
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) return;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i].type && items[i].type.startsWith('image/')) {
+        const blob = items[i].getAsFile();
+        if (blob) {
+          e.preventDefault();
+          const reader = new FileReader();
+          reader.onload = (ev) => {
+            loadImageFromDataUrl(ev.target.result, 'pasted-photo.png', blob.size, {
+              toastMessage: tScanner('toastPasted')
+            });
+          };
+          reader.readAsDataURL(blob);
+          trackEvent('paste-image');
+          break;
+        }
+      }
+    }
+  });
+
+  // Restore previous session if present in IndexedDB
+  restoreSessionFromIndexedDB();
 });

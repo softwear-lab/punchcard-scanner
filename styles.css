@@ -38,7 +38,8 @@ html[data-embed="true"] .app-header {
 }
 
 html[data-embed="true"] .mobile-top-bar .mobile-app-title,
-html[data-embed="true"] .mobile-top-bar .theme-toggle-btn {
+html[data-embed="true"] .mobile-top-bar .theme-toggle-btn,
+html[data-embed="true"] .mobile-top-bar .lang-toggle-btn {
   display: none !important;
 }
 
@@ -1585,5 +1586,68 @@ body.has-image .empty-upload-stage {
 .card-header-row h3 {
   font-size: 1.25rem;
   line-height: 1;
+}
+
+/* ==========================================================================
+   Phase 1C: Language Toggle, Sample Trigger & Hub Handoff
+   ========================================================================== */
+.lang-toggle-btn {
+  height: 30px;
+  min-width: 34px;
+  padding: 0 0.45rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--sl-bg);
+  border: 1px solid var(--sl-border);
+  border-radius: var(--sl-radius-sm);
+  color: var(--sl-text-muted);
+  font-family: var(--sl-font-ui);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  transition: var(--sl-transition);
+  flex-shrink: 0;
+}
+
+.lang-toggle-btn:hover {
+  border-color: var(--sl-accent);
+  color: var(--sl-accent);
+  background: var(--sl-surface-hover);
+}
+
+.sample-link-btn {
+  align-self: center;
+  background: transparent;
+  border: none;
+  padding: 0.25rem 0.5rem;
+  font-family: var(--sl-font-ui);
+  font-size: 0.74rem;
+  color: var(--sl-text-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  transition: color var(--sl-transition);
+}
+
+.sample-link-btn:hover {
+  color: var(--sl-accent);
+}
+
+.btn-handoff {
+  display: none;
+  width: 100%;
+  font-size: 0.75rem;
+  padding: 0.42rem 0.75rem;
+}
+
+html[data-embed="true"] .btn-handoff {
+  display: inline-flex;
+}
+
+html[data-embed="true"] .btn-handoff:hover:not(:disabled) {
+  border-color: var(--sl-accent);
+  color: var(--sl-accent);
 }
 

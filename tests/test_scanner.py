@@ -766,17 +766,79 @@ def run_suite():
                 assert toggled_theme != init_theme, f"Theme did not toggle from {init_theme}"
                 print(f"[PASS] Theme toggle ({init_theme} -> {toggled_theme})")
 
-                # 6. Embedded mode (?embed=1) + postMessage theme sync
+                # 6. Rotate 90° + IndexedDB session persistence across reload + Remove clears session
+                page.click("#btn-remove-file")
+                page.wait_for_timeout(200)
+                assert page.is_visible("#empty-upload-stage"), "Remove photo should return to empty stage"
+                page.click("#btn-try-sample")
+                page.wait_for_timeout(600)
+                sample_cols = int(page.input_value("#digi-cols"))
+                sample_rows = int(page.input_value("#digi-rows"))
+                assert (sample_cols, sample_rows) == (24, 40), f"Sample punchcard expected 24x40, got {sample_cols}x{sample_rows}"
+                print(f"[PASS] Try a sample punchcard auto-detected {sample_cols}x{sample_rows}")
+
+                # Rotate 90° clockwise swaps canvas orientation
+                before_wh = page.evaluate("() => { const c = document.getElementById('canvas-digitizer-source'); return [c.width, c.height]; }")
+                page.click("#btn-rotate-image")
+                page.wait_for_timeout(500)
+                after_wh = page.evaluate("() => { const c = document.getElementById('canvas-digitizer-source'); return [c.width, c.height]; }")
+                assert (before_wh[0] < before_wh[1]) != (after_wh[0] < after_wh[1]), f"Rotate 90° did not flip orientation: {before_wh} -> {after_wh}"
+                print(f"[PASS] Rotate 90° flipped source orientation ({before_wh[0]}x{before_wh[1]} -> {after_wh[0]}x{after_wh[1]})")
+
+                # Wait for debounced IndexedDB save, then reload page and confirm session restores
+                page.wait_for_timeout(400)
+                saved_cols = int(page.input_value("#digi-cols"))
+                saved_rows = int(page.input_value("#digi-rows"))
+                page.reload(wait_until="networkidle")
+                page.wait_for_timeout(600)
+                assert page.is_visible(".control-panel"), "IndexedDB session did not restore after reload"
+                restored_cols = int(page.input_value("#digi-cols"))
+                restored_rows = int(page.input_value("#digi-rows"))
+                assert (restored_cols, restored_rows) == (saved_cols, saved_rows), f"Restored dims mismatch: {restored_cols}x{restored_rows} != {saved_cols}x{saved_rows}"
+                print(f"[PASS] IndexedDB session persisted across reload ({restored_cols}x{restored_rows})")
+
+                # Standalone EN/PL toggle
+                page.click("#lang-toggle-btn")
+                page.wait_for_timeout(100)
+                assert page.inner_text("#btn-download-digitized").strip().lower().startswith("pobierz"), "PL translation did not apply on toggle"
+                page.click("#lang-toggle-btn")
+                page.wait_for_timeout(100)
+                assert "Download" in page.inner_text("#btn-download-digitized"), "EN translation did not restore on toggle"
+                print("[PASS] Standalone EN/PL language toggle")
+
+                # 7. Embedded mode (?embed=1) + postMessage theme/lang sync + Open in Chart Generator handoff
                 page.goto(f"http://127.0.0.1:{port}/index.html?embed=1", wait_until="networkidle")
+                page.wait_for_timeout(500)
                 is_embed = page.evaluate("() => document.documentElement.getAttribute('data-embed') === 'true'")
                 assert is_embed, "?embed=1 did not set data-embed='true'"
+                assert page.is_visible("#btn-send-to-chartgen"), "Open in Chart Generator button should be visible when embedded with image"
                 page.evaluate("() => window.postMessage({ type: 'theme-change', theme: 'light' }, '*')")
                 page.wait_for_timeout(100)
                 assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "light"
                 page.evaluate("() => window.postMessage({ type: 'theme-change', theme: 'dark' }, '*')")
                 page.wait_for_timeout(100)
                 assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
-                print("[PASS] Embedded mode (?embed=1) & postMessage theme sync")
+                page.evaluate("() => window.postMessage({ type: 'lang-change', lang: 'pl' }, '*')")
+                page.wait_for_timeout(100)
+                assert "Generatorze" in page.inner_text("#btn-send-to-chartgen"), "postMessage lang-change PL did not update embedded UI"
+                page.evaluate("() => window.postMessage({ type: 'lang-change', lang: 'en' }, '*')")
+                page.wait_for_timeout(100)
+                # Verify handoff message payload (posted to window.parent === window in top-level test)
+                page.evaluate("""() => {
+                    window.__lastHandoff = null;
+                    window.addEventListener('message', (e) => {
+                        if (e.data && e.data.type === 'open-in-chart-generator') window.__lastHandoff = e.data;
+                    });
+                }""")
+                page.click("#btn-send-to-chartgen")
+                page.wait_for_timeout(150)
+                handoff = page.evaluate("() => window.__lastHandoff")
+                assert handoff and handoff.get("dataUrl", "").startswith("data:image/png") and handoff.get("preferOriginal") is True, f"Invalid handoff payload: {handoff}"
+                print(f"[PASS] Embedded mode (?embed=1), theme/lang sync & Chart Generator handoff ({handoff['cols']}x{handoff['rows']})")
+
+                # Remove clears IndexedDB cleanly
+                page.click("#btn-remove-file")
+                page.wait_for_timeout(200)
 
                 if console_errors:
                     failures.append(f"Uncaught page errors: {console_errors}")
