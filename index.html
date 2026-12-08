@@ -36,7 +36,7 @@
 
   <!-- Shared Neo-CLI Tokens & App Stylesheet -->
   <link rel="stylesheet" href="tokens.css?v=3">
-  <link rel="stylesheet" href="styles.css?v=22">
+  <link rel="stylesheet" href="styles.css?v=23">
 </head>
 <body>
   <div class="app-container">
@@ -210,7 +210,10 @@
               <!-- Cross Stitch & Filet: Border Inset Margin -->
               <div class="slider-control hidden" id="control-margin" title="Insets cell sampling to ignore printed chart gridlines.">
                 <div class="slider-header">
-                  <span data-i18n="borderInsetMargin">Border Inset Margin</span>
+                  <span class="label-with-tip">
+                    <span data-i18n="borderInsetMargin">Border Inset Margin</span>
+                    <span class="sl-tip" tabindex="0" data-tip-i18n="tipMargin" data-tip="Insets cell sampling inward so printed chart gridlines are not mistaken for dark stitches.">?</span>
+                  </span>
                   <span id="digi-margin-val" class="slider-val">18%</span>
                 </div>
                 <input type="range" id="digi-margin-slider" min="5" max="35" value="18">
@@ -220,7 +223,10 @@
               <div class="tuning-toggle-row">
                 <label class="checkbox-container" title="Normalize uneven shadows and stretch low-contrast photos for clearer detection &amp; scanning">
                   <input type="checkbox" id="chk-auto-enhance">
-                  <span class="checkbox-label" data-i18n="autoEnhanceContrast">Auto-Enhance Contrast</span>
+                  <span class="checkbox-label label-with-tip">
+                    <span data-i18n="autoEnhanceContrast">Auto-Enhance Contrast</span>
+                    <span class="sl-tip" tabindex="0" data-tip-i18n="tipAutoEnhance" data-tip="Evens out directional lighting shadows and boosts dim photos before thresholding.">?</span>
+                  </span>
                 </label>
               </div>
 
@@ -228,7 +234,10 @@
               <div class="tuning-toggle-row">
                 <label class="checkbox-container" title="Invert binary values (treat light areas as marked stitches)">
                   <input type="checkbox" id="chk-invert">
-                  <span class="checkbox-label" data-i18n="invertPolarity">Invert Polarity (Light on Dark)</span>
+                  <span class="checkbox-label label-with-tip">
+                    <span data-i18n="invertPolarity">Invert Polarity (Light on Dark)</span>
+                    <span class="sl-tip" tabindex="0" data-tip-i18n="tipInvert" data-tip="Enable for bright punched holes over a white desk, or white marks on dark background.">?</span>
+                  </span>
                 </label>
               </div>
             </div>
@@ -236,12 +245,49 @@
 
         </div>
 
-        <!-- Sticky Export & Help Footer -->
+        <!-- Unified Sticky Export & Help Footer -->
         <footer class="sidebar-sticky-footer">
+          <details class="export-options-details" id="export-options-details">
+            <summary class="export-options-summary">
+              <span data-i18n="exportOptions">Export options</span>
+              <svg class="sl-icon sl-icon-sm summary-chevron" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></svg>
+            </summary>
+            <div class="export-options-body">
+              <label class="checkbox-container">
+                <input type="checkbox" id="chk-export-mirror">
+                <span class="checkbox-label label-with-tip">
+                  <span data-i18n="exportMirrorKh930">Mirror PNG/BMP (KH-930)</span>
+                  <span class="sl-tip" tabindex="0" data-tip-i18n="tipMirror" data-tip="Flips 1:1 PNG & 1-bit BMP horizontally for Brother KH-930 knitting (purl side faces you). Numbered Chart SVG stays right-side-up.">?</span>
+                </span>
+              </label>
+              <div class="export-mode-row">
+                <span class="export-mode-label" data-i18n="pngModeLabel">PNG style</span>
+                <div class="seg-switch-2" id="png-style-switch" role="radiogroup" aria-label="PNG Export Style">
+                  <button type="button" class="seg-btn active" data-png-style="bitmap" data-i18n="pngModeBitmap">1:1 Bitmap</button>
+                  <button type="button" class="seg-btn" data-png-style="grid" data-i18n="pngModeGrid">Visual Grid</button>
+                </div>
+              </div>
+              <div class="export-utility-row">
+                <button class="btn btn-secondary btn-xs" id="btn-download-bmp" type="button" disabled title="True 1-bit Windows BMP for Brother KH-930 / img2track / AYAB">
+                  <span data-i18n="exportBmp">1-bit BMP</span>
+                </button>
+                <button class="btn btn-secondary btn-xs" id="btn-download-svg" type="button" disabled title="Scalable Brother-numbered Chart SVG">
+                  <span data-i18n="exportSvg">Chart SVG</span>
+                </button>
+                <button class="btn btn-secondary btn-xs" id="btn-copy-png" type="button" disabled title="Copy 1-to-1 PNG image to clipboard">
+                  <span data-i18n="copyPng">Copy PNG</span>
+                </button>
+              </div>
+              <button class="btn btn-secondary btn-xs btn-full" id="btn-download-stencil" type="button" disabled title="Printable 1:1 millimeter Brother 24-stitch punchcard stencil SVG (4.5 mm pitch)">
+                <span data-i18n="exportStencil">1:1 Punchcard Stencil SVG (24-st)</span>
+              </button>
+            </div>
+          </details>
+
           <div class="export-actions">
             <button class="btn btn-primary" id="btn-download-digitized" disabled>
               <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-              <span data-i18n="downloadPng">Download Scanned PNG</span>
+              <span id="btn-download-digitized-label" data-i18n="downloadPng">Download Scanned PNG</span>
             </button>
             <button class="btn btn-secondary btn-handoff" id="btn-send-to-chartgen" type="button" disabled title="Send scanned 1-bit chart directly to Knitting Chart Generator">
               <span data-i18n="openInChartGen">Open in Chart Generator</span>
@@ -250,7 +296,7 @@
           </div>
           <div class="sidebar-footer-row">
             <span class="export-dim-note" id="export-dim-note">1-bit B&amp;W &middot; 24&times;60 px</span>
-            <button class="footer-help-btn" id="btn-help" type="button">
+            <button class="footer-help-btn" id="btn-help" type="button" title="Help &amp; Shortcuts (?)">
               <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
               <span data-i18n="help">Help</span>
             </button>
@@ -376,41 +422,81 @@
     </main>
   </div>
 
-  <!-- Help Modal Overlay -->
+  <!-- 2-Tab Help & Shortcuts Modal Overlay -->
   <div id="help-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
     <div class="modal-content">
-      <button class="icon-btn modal-close" id="btn-close-modal" type="button" aria-label="Close modal">
-        <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
-      <h2 id="help-modal-title" data-i18n="helpTitle">How to Use Punchcard Scanner</h2>
-      <div class="modal-body">
+      <div class="modal-header-row">
+        <h2 id="help-modal-title" data-i18n="helpTitle">How to Use Punchcard Scanner</h2>
+        <button class="icon-btn modal-close" id="btn-close-modal" type="button" aria-label="Close modal">
+          <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="help-tabs" role="tablist">
+        <button type="button" class="help-tab-btn active" data-help-tab="guide" role="tab" aria-selected="true" data-i18n="helpTabGuide">Guide</button>
+        <button type="button" class="help-tab-btn" data-help-tab="tips" role="tab" aria-selected="false" data-i18n="helpTabTips">Shortcuts &amp; Tips</button>
+      </div>
+
+      <div class="modal-body help-panel" id="help-panel-guide">
         <div class="help-step">
           <span class="help-num">1</span>
           <div class="help-text">
             <h3 data-i18n="helpStep1Title">Pick Pattern Type &amp; Upload</h3>
-            <p data-i18n-html="helpStep1Body">Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop, paste (<code>Ctrl+V</code>), or select a photo. Corners, grid dimensions, and optimal thresholds are detected automatically.</p>
+            <p data-i18n-html="helpStep1Body">Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop, paste (<code>Ctrl+V</code>), or select a photo. Corners, grid dimensions, and thresholds auto-detect locally and your session auto-saves across reloads.</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">2</span>
           <div class="help-text">
-            <h3 data-i18n="helpStep2Title">Check Alignment &amp; Grid Size</h3>
-            <p data-i18n-html="helpStep2Body">Drag the TL, TR, BL, BR corner pins on the <strong>Source</strong> panel or adjust <strong>Cols / Rows</strong> if needed. Switch to <strong>Source</strong> view for full-width alignment.</p>
+            <h3 data-i18n="helpStep2Title">Check Alignment, Rotate &amp; Grid Size</h3>
+            <p data-i18n-html="helpStep2Body">Use the <strong>Rotate 90&deg;</strong> button if your photo is sideways, drag the TL, TR, BL, BR corner pins on <strong>Source</strong>, or adjust <strong>Cols / Rows</strong>. Switch to <strong>Source</strong> view for full-width alignment.</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">3</span>
           <div class="help-text">
             <h3 data-i18n="helpStep3Title">Fine-Tune &amp; Edit Stitches</h3>
-            <p data-i18n-html="helpStep3Body">Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in the <strong>Preview</strong> to manually toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).</p>
+            <p data-i18n-html="helpStep3Body">Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in <strong>Preview</strong> to toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">4</span>
           <div class="help-text">
-            <h3 data-i18n="helpStep4Title">Export 1-bit PNG</h3>
-            <p data-i18n-html="helpStep4Body">Download a 1-to-1 pixel B&amp;W PNG at your exact Columns &times; Rows dimensions, ready for Brother KH-930 / img2track or AYAB.</p>
+            <h3 data-i18n="helpStep4Title">Export or Open in Chart Generator</h3>
+            <p data-i18n-html="helpStep4Body">Download a 1:1 PNG or expand <strong>Export options</strong> for <strong>KH-930 Mirror</strong>, true <strong>1-bit BMP</strong> (img2track / AYAB), numbered <strong>Chart SVG</strong>, <strong>Visual Grid PNG</strong>, printable <strong>1:1 24-st Punchcard Stencil SVG</strong>, or click <strong>Open in Chart Generator</strong> inside the Hub.</p>
           </div>
+        </div>
+      </div>
+
+      <div class="modal-body help-panel hidden" id="help-panel-tips">
+        <div class="help-section">
+          <h3 data-i18n="helpShortcutsHeading">Keyboard Shortcuts</h3>
+          <table class="shortcut-table">
+            <tbody>
+              <tr><td><kbd>Ctrl+V</kbd></td><td data-i18n="scPaste">Paste a photo or screenshot directly from clipboard</td></tr>
+              <tr><td><kbd>Ctrl+Z</kbd></td><td data-i18n="scUndo">Undo manual cell edit in Preview</td></tr>
+              <tr><td><kbd>Ctrl+Shift+Z</kbd></td><td data-i18n="scRedo">Redo manual cell edit in Preview</td></tr>
+              <tr><td><kbd>?</kbd></td><td data-i18n="scHelp">Open or close this Help modal</td></tr>
+              <tr><td><kbd>Esc</kbd></td><td data-i18n="scEsc">Close Help modal or mobile drawer</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="help-section">
+          <h3 data-i18n="helpMachineHeading">Brother KH-930 / KR-850 &amp; AYAB Tips</h3>
+          <ul class="help-list">
+            <li data-i18n-html="tipMachine1"><strong>True 1-bit BMP:</strong> Exports an uncompressed 1bpp Windows BMP accepted natively by <code>img2track</code> and <code>AYAB</code>.</li>
+            <li data-i18n-html="tipMachine2"><strong>KH-930 Mirror:</strong> Enable <strong>Mirror PNG/BMP (KH-930)</strong> for asymmetrical motifs or text so the finished knit side matches your original card.</li>
+            <li data-i18n-html="tipMachine3"><strong>1:1 Physical Punchcard Stencil:</strong> For 24-column cards, export the <strong>1:1 Punchcard Stencil SVG</strong> and print at 100% scale (4.5 mm &times; 5.0 mm Brother pitch + tractor holes) to punch fresh Mylar cards.</li>
+          </ul>
+        </div>
+
+        <div class="help-section">
+          <h3 data-i18n="helpFaqHeading">Troubleshooting</h3>
+          <ul class="help-list">
+            <li data-i18n-html="faq1"><strong>Uneven shadows across card:</strong> Expand <strong>Fine-Tune</strong> and enable <strong>Auto-Enhance Contrast</strong> to normalize illumination before thresholding.</li>
+            <li data-i18n-html="faq2"><strong>White holes on bright table:</strong> Place dark paper behind physical punchcards, or toggle <strong>Invert Polarity (Light on Dark)</strong>.</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -425,6 +511,6 @@
   <!-- Drawer Backdrop Overlay -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
 
-  <script src="app.js?v=31"></script>
+  <script src="app.js?v=32"></script>
 </body>
 </html>

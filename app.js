@@ -135,19 +135,51 @@ const SCANNER_I18N = {
     redo: 'Redo',
     resetToScan: 'Reset to Scan',
     scannedPreview: 'Scanned pattern preview',
+    exportOptions: 'Export options',
+    exportMirrorKh930: 'Mirror PNG/BMP (KH-930)',
+    pngModeLabel: 'PNG style',
+    pngModeBitmap: '1:1 Bitmap',
+    pngModeGrid: 'Visual Grid',
+    exportBmp: '1-bit BMP',
+    exportSvg: 'Chart SVG',
+    copyPng: 'Copy PNG',
+    exportStencil: '1:1 Punchcard Stencil SVG (24-st)',
+    downloadGridPng: 'Download Visual Grid PNG',
+    tipMargin: 'Insets cell sampling inward so printed chart gridlines are not mistaken for dark stitches.',
+    tipAutoEnhance: 'Evens out directional lighting shadows and boosts dim photos before thresholding.',
+    tipInvert: 'Enable for bright punched holes over a white desk, or white marks on dark background.',
+    tipMirror: 'Flips 1:1 PNG & 1-bit BMP horizontally for Brother KH-930 knitting (purl side faces you). Numbered Chart SVG stays right-side-up.',
     helpTitle: 'How to Use Punchcard Scanner',
+    helpTabGuide: 'Guide',
+    helpTabTips: 'Shortcuts & Tips',
     helpStep1Title: 'Pick Pattern Type & Upload',
-    helpStep1Body: 'Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop, paste (<code>Ctrl+V</code>), or select a photo. Corners, grid dimensions, and optimal thresholds are detected automatically.',
-    helpStep2Title: 'Check Alignment & Grid Size',
-    helpStep2Body: 'Drag the TL, TR, BL, BR corner pins on the <strong>Source</strong> panel or adjust <strong>Cols / Rows</strong> if needed. Switch to <strong>Source</strong> view for full-width alignment.',
+    helpStep1Body: 'Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop, paste (<code>Ctrl+V</code>), or select a photo. Corners, grid dimensions, and thresholds auto-detect locally and your session auto-saves across reloads.',
+    helpStep2Title: 'Check Alignment, Rotate & Grid Size',
+    helpStep2Body: 'Use the <strong>Rotate 90&deg;</strong> button if your photo is sideways, drag the TL, TR, BL, BR corner pins on <strong>Source</strong>, or adjust <strong>Cols / Rows</strong>. Switch to <strong>Source</strong> view for full-width alignment.',
     helpStep3Title: 'Fine-Tune & Edit Stitches',
-    helpStep3Body: 'Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in the <strong>Preview</strong> to manually toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).',
-    helpStep4Title: 'Export 1-bit PNG',
-    helpStep4Body: 'Download a 1-to-1 pixel B&amp;W PNG at your exact Columns &times; Rows dimensions, ready for Brother KH-930 / img2track or AYAB.',
+    helpStep3Body: 'Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in <strong>Preview</strong> to toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).',
+    helpStep4Title: 'Export or Open in Chart Generator',
+    helpStep4Body: 'Download a 1:1 PNG or expand <strong>Export options</strong> for <strong>KH-930 Mirror</strong>, true <strong>1-bit BMP</strong> (img2track / AYAB), numbered <strong>Chart SVG</strong>, <strong>Visual Grid PNG</strong>, printable <strong>1:1 24-st Punchcard Stencil SVG</strong>, or click <strong>Open in Chart Generator</strong> inside the Hub.',
+    helpShortcutsHeading: 'Keyboard Shortcuts',
+    scPaste: 'Paste a photo or screenshot directly from clipboard',
+    scUndo: 'Undo manual cell edit in Preview',
+    scRedo: 'Redo manual cell edit in Preview',
+    scHelp: 'Open or close this Help modal',
+    scEsc: 'Close Help modal or mobile drawer',
+    helpMachineHeading: 'Brother KH-930 / KR-850 & AYAB Tips',
+    tipMachine1: '<strong>True 1-bit BMP:</strong> Exports an uncompressed 1bpp Windows BMP accepted natively by <code>img2track</code> and <code>AYAB</code>.',
+    tipMachine2: '<strong>KH-930 Mirror:</strong> Enable <strong>Mirror PNG/BMP (KH-930)</strong> for asymmetrical motifs or text so the finished knit side matches your original card.',
+    tipMachine3: '<strong>1:1 Physical Punchcard Stencil:</strong> For 24-column cards, export the <strong>1:1 Punchcard Stencil SVG</strong> and print at 100% scale (4.5 mm &times; 5.0 mm Brother pitch + tractor holes) to punch fresh Mylar cards.',
+    helpFaqHeading: 'Troubleshooting',
+    faq1: '<strong>Uneven shadows across card:</strong> Expand <strong>Fine-Tune</strong> and enable <strong>Auto-Enhance Contrast</strong> to normalize illumination before thresholding.',
+    faq2: '<strong>White holes on bright table:</strong> Place dark paper behind physical punchcards, or toggle <strong>Invert Polarity (Light on Dark)</strong>.',
     toastRotated: 'Rotated photo 90° clockwise',
     toastPasted: 'Pasted image from clipboard',
     toastRestored: 'Restored previous scan session',
-    toastSentToChartGen: 'Sent scanned chart to Knitting Chart Generator'
+    toastSentToChartGen: 'Sent scanned chart to Knitting Chart Generator',
+    toastCopiedPng: 'Copied 1-to-1 PNG to clipboard',
+    toastCopyFailed: 'Clipboard copy unsupported in this browser',
+    toastStencilNon24: 'Brother stencil requires 24 columns (currently {cols}) — adjust Cols to 24 or use Chart SVG.'
   },
   pl: {
     setup: 'Ustawienia',
@@ -172,6 +204,7 @@ const SCANNER_I18N = {
     autoEnhanceContrast: 'Auto-Kontrast (Cienie)',
     invertPolarity: 'Odwróć Polaryzację (Jasne na Ciemnym)',
     downloadPng: 'Pobierz PNG 1-bit',
+    downloadGridPng: 'Pobierz Siatkę PNG',
     openInChartGen: 'Otwórz w Generatorze Schematów',
     help: 'Pomoc',
     dropPrimary: 'Upuść zdjęcie, kliknij aby wgrać lub wklej (Ctrl+V)',
@@ -186,19 +219,50 @@ const SCANNER_I18N = {
     redo: 'Ponów',
     resetToScan: 'Resetuj do Skanu',
     scannedPreview: 'Podgląd zeskanowanego wzoru',
+    exportOptions: 'Opcje eksportu',
+    exportMirrorKh930: 'Lustro PNG/BMP (KH-930)',
+    pngModeLabel: 'Styl PNG',
+    pngModeBitmap: 'Bitmapa 1:1',
+    pngModeGrid: 'Siatka z Nr',
+    exportBmp: 'BMP 1-bit',
+    exportSvg: 'Schemat SVG',
+    copyPng: 'Kopiuj PNG',
+    exportStencil: 'Szablon Karty 1:1 SVG (24 ocz.)',
+    tipMargin: 'Wsuwa obszar próbkowania do wnętrza kratki, aby linie siatki nie były mylone z oczkami.',
+    tipAutoEnhance: 'Wyrównuje nierówne cienie i rozciąga kontrast słabych zdjęć przed skanowaniem.',
+    tipInvert: 'Włącz dla jasnych dziurek na białym stole lub jasnych symboli na ciemnym tle.',
+    tipMirror: 'Odbija PNG 1:1 i BMP 1-bit w poziomie dla maszyny Brother KH-930. Numerowany schemat SVG pozostaje nieodbity.',
     helpTitle: 'Jak Używać Skanera Kart',
+    helpTabGuide: 'Instrukcja',
+    helpTabTips: 'Skróty i Wskazówki',
     helpStep1Title: 'Wybierz Typ Wzoru i Wgraj Zdjęcie',
-    helpStep1Body: 'Wybierz <strong>Kartę</strong> (dziurki), <strong>Haft krzyżykowy</strong> (znaki w kratkach) lub <strong>Siatkowy</strong> (wypełnione kratki), a następnie upuść, wklej (<code>Ctrl+V</code>) lub wybierz zdjęcie. Rogi, wymiary i progi zostaną wykryte automatycznie.',
-    helpStep2Title: 'Sprawdź Dopasowanie i Wymiary',
-    helpStep2Body: 'Przeciągnij pinezki rogów TL, TR, BL, BR na panelu <strong>Źródło</strong> lub popraw <strong>Kol. / Rz.</strong> w razie potrzeby. Przełącz na widok <strong>Źródło</strong> dla pełnej szerokości.',
+    helpStep1Body: 'Wybierz <strong>Kartę</strong> (dziurki), <strong>Haft krzyżykowy</strong> (znaki w kratkach) lub <strong>Siatkowy</strong> (wypełnione kratki), a następnie upuść, wklej (<code>Ctrl+V</code>) lub wybierz zdjęcie. Rogi, wymiary i progi wykrywane są automatycznie, a sesja zapisuje się lokalnie.',
+    helpStep2Title: 'Sprawdź Dopasowanie, Obrót i Wymiary',
+    helpStep2Body: 'Użyj przycisku <strong>Obrót 90&deg;</strong> dla zdjęć bokiem, przeciągnij pinezki TL, TR, BL, BR na panelu <strong>Źródło</strong> lub popraw <strong>Kol. / Rz.</strong>.',
     helpStep3Title: 'Dostrój i Edytuj Oczka',
     helpStep3Body: 'Rozwiń <strong>Dostrajanie</strong>, aby zmienić próg, promień/margines, <strong>Auto-Kontrast</strong> (dla zdjęć w cieniu) lub <strong>Odwróć Polaryzację</strong>. Kliknij lub przeciągnij kratki w <strong>Podglądzie</strong>, aby ręcznie przełączać oczka (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).',
-    helpStep4Title: 'Eksportuj PNG 1-bit',
-    helpStep4Body: 'Pobierz czarno-białe PNG 1-do-1 o dokładnych wymiarach Kolumny &times; Rzędy, gotowe dla Brother KH-930 / img2track lub AYAB.',
+    helpStep4Title: 'Eksportuj lub Otwórz w Generatorze',
+    helpStep4Body: 'Pobierz PNG 1:1 lub rozwiń <strong>Opcje eksportu</strong>: <strong>Lustro KH-930</strong>, <strong>BMP 1-bit</strong> (img2track / AYAB), <strong>Schemat SVG</strong>, <strong>Siatkę PNG</strong>, szablon <strong>Karty 1:1 SVG (24 ocz.)</strong> lub kliknij <strong>Otwórz w Generatorze Schematów</strong>.',
+    helpShortcutsHeading: 'Skróty Klawiszowe',
+    scPaste: 'Wklej zdjęcie lub zrzut ekranu prosto ze schowka',
+    scUndo: 'Cofnij ręczną edycję kratki w Podglądzie',
+    scRedo: 'Ponów ręczną edycję kratki w Podglądzie',
+    scHelp: 'Otwórz lub zamknij okno Pomocy',
+    scEsc: 'Zamknij okno Pomocy lub panel mobilny',
+    helpMachineHeading: 'Wskazówki Brother KH-930 / KR-850 i AYAB',
+    tipMachine1: '<strong>Prawdziwe BMP 1-bit:</strong> Eksportuje nieskompresowany 1-bitowy plik Windows BMP akceptowany bezpośrednio przez <code>img2track</code> i <code>AYAB</code>.',
+    tipMachine2: '<strong>Lustro KH-930:</strong> Włącz <strong>Lustro PNG/BMP (KH-930)</strong> dla asymetrycznych wzorów lub napisów, aby prawa strona dzianiny zgadzała się z kartą.',
+    tipMachine3: '<strong>Szablon Karty 1:1:</strong> Dla kart 24-kolumnowych pobierz <strong>Szablon Karty 1:1 SVG</strong> i wydrukuj w skali 100% (rozstaw 4,5 &times; 5,0 mm + otwory prowadzące).',
+    helpFaqHeading: 'Rozwiązywanie Problemów',
+    faq1: '<strong>Nierówne cienie na karcie:</strong> Rozwiń <strong>Dostrajanie</strong> i włącz <strong>Auto-Kontrast (Cienie)</strong>.',
+    faq2: '<strong>Jasne dziurki na jasnym stole:</strong> Podłóż ciemną kartkę pod kartę perforowaną lub włącz <strong>Odwróć Polaryzację</strong>.',
     toastRotated: 'Obrócono zdjęcie o 90° w prawo',
     toastPasted: 'Wklejono obraz ze schowka',
     toastRestored: 'Przywrócono poprzednią sesję skanowania',
-    toastSentToChartGen: 'Wysłano skan do Generatora Schematów'
+    toastSentToChartGen: 'Wysłano skan do Generatora Schematów',
+    toastCopiedPng: 'Skopiowano PNG 1:1 do schowka',
+    toastCopyFailed: 'Kopiowanie obrazu nie jest wspierane w tej przeglądarce',
+    toastStencilNon24: 'Szablon Brother wymaga 24 kolumn (obecnie {cols}) — zmień Kol. na 24 lub użyj Schematu SVG.'
   }
 };
 
@@ -225,6 +289,10 @@ function applyScannerLanguage(lang, broadcast = false) {
   document.querySelectorAll('[data-i18n-html]').forEach(el => {
     const key = el.getAttribute('data-i18n-html');
     if (key) el.innerHTML = tScanner(key);
+  });
+  document.querySelectorAll('[data-tip-i18n]').forEach(el => {
+    const key = el.getAttribute('data-tip-i18n');
+    if (key) el.setAttribute('data-tip', tScanner(key));
   });
 
   document.querySelectorAll('.lang-toggle-btn').forEach(btn => {
@@ -371,9 +439,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const canvasDigiSource = document.getElementById('canvas-digitizer-source');
   const canvasDigiPreview = document.getElementById('canvas-digitizer-preview');
   const btnDownloadDigitized = document.getElementById('btn-download-digitized');
+  const btnDownloadBmp = document.getElementById('btn-download-bmp');
+  const btnDownloadSvg = document.getElementById('btn-download-svg');
+  const btnCopyPng = document.getElementById('btn-copy-png');
+  const btnDownloadStencil = document.getElementById('btn-download-stencil');
+  const chkExportMirror = document.getElementById('chk-export-mirror');
   const btnSendToChartGen = document.getElementById('btn-send-to-chartgen');
   const btnRotateImage = document.getElementById('btn-rotate-image');
   const btnTrySample = document.getElementById('btn-try-sample');
+  let activePngStyle = 'bitmap';
+
+  function setExportButtonsDisabled(disabled) {
+    [btnDownloadDigitized, btnDownloadBmp, btnDownloadSvg, btnCopyPng, btnDownloadStencil, btnSendToChartGen].forEach(btn => {
+      if (btn) btn.disabled = disabled;
+    });
+  }
+
+  function updatePrimaryDownloadLabel() {
+    const lbl = document.getElementById('btn-download-digitized-label');
+    if (lbl) lbl.textContent = activePngStyle === 'grid' ? tScanner('downloadGridPng') : tScanner('downloadPng');
+  }
+
   const toast = document.getElementById('toast');
   const editModeStatus = document.getElementById('edit-mode-status');
   const btnResetScan = document.getElementById('btn-reset-scan');
@@ -395,6 +481,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   window.onScannerLangChange = () => {
     updateThresholdLabelForType(currentPatternType);
+    updatePrimaryDownloadLabel();
   };
   updateThresholdLabelForType(currentPatternType);
 
@@ -777,8 +864,7 @@ document.addEventListener('DOMContentLoaded', () => {
       canvasDigiSource.height = img.height * scale;
 
       activeDigiHandle = -1;
-      if (btnDownloadDigitized) btnDownloadDigitized.disabled = false;
-      if (btnSendToChartGen) btnSendToChartGen.disabled = false;
+      setExportButtonsDisabled(false);
       if (btnRotateImage) btnRotateImage.disabled = false;
       if (btnAutoDetect) btnAutoDetect.disabled = false;
       if (btnAutoTune) btnAutoTune.disabled = false;
@@ -906,8 +992,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const prevPlaceholder = document.getElementById('digi-prev-placeholder');
     if (prevPlaceholder) prevPlaceholder.classList.remove('hidden');
 
-    if (btnDownloadDigitized) btnDownloadDigitized.disabled = true;
-    if (btnSendToChartGen) btnSendToChartGen.disabled = true;
+    setExportButtonsDisabled(true);
     if (btnRotateImage) btnRotateImage.disabled = true;
     if (btnAutoDetect) btnAutoDetect.disabled = true;
     if (btnAutoTune) btnAutoTune.disabled = true;
@@ -1459,10 +1544,60 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   }
 
-  function buildExportPngDataUrl() {
-    if (!digitizedGrid || digitizedGrid.length === 0) return null;
-    const rows = digitizedGrid.length;
-    const cols = digitizedGrid[0].length;
+  function getGridForExport(mirror) {
+    if (!digitizedGrid || digitizedGrid.length === 0) return [];
+    if (!mirror) return digitizedGrid;
+    return digitizedGrid.map(row => row.slice().reverse());
+  }
+
+  function encode1BitBMP(grid) {
+    const h = grid.length;
+    const w = h ? grid[0].length : 0;
+    const rowStride = Math.ceil(w / 32) * 4;
+    const pixelBytes = rowStride * h;
+    const fileSize = 62 + pixelBytes;
+    const buf = new ArrayBuffer(fileSize);
+    const view = new DataView(buf);
+    const bytes = new Uint8Array(buf);
+
+    view.setUint8(0, 0x42);
+    view.setUint8(1, 0x4D);
+    view.setUint32(2, fileSize, true);
+    view.setUint32(6, 0, true);
+    view.setUint32(10, 62, true);
+
+    view.setUint32(14, 40, true);
+    view.setInt32(18, w, true);
+    view.setInt32(22, h, true);
+    view.setUint16(26, 1, true);
+    view.setUint16(28, 1, true);
+    view.setUint32(30, 0, true);
+    view.setUint32(34, pixelBytes, true);
+    view.setInt32(38, 2835, true);
+    view.setInt32(42, 2835, true);
+    view.setUint32(46, 2, true);
+    view.setUint32(50, 2, true);
+
+    bytes[54] = 0; bytes[55] = 0; bytes[56] = 0; bytes[57] = 0;
+    bytes[58] = 255; bytes[59] = 255; bytes[60] = 255; bytes[61] = 0;
+
+    for (let y = 0; y < h; y++) {
+      const srcRow = grid[h - 1 - y];
+      const rowOffset = 62 + y * rowStride;
+      for (let x = 0; x < w; x++) {
+        if (srcRow[x] === 0) {
+          bytes[rowOffset + (x >> 3)] |= (0x80 >> (x & 7));
+        }
+      }
+    }
+    return new Blob([buf], { type: 'image/bmp' });
+  }
+
+  function buildExportPngDataUrl(mirror = false) {
+    const grid = getGridForExport(mirror);
+    if (grid.length === 0) return null;
+    const rows = grid.length;
+    const cols = grid[0].length;
     const exportCanvas = document.createElement('canvas');
     exportCanvas.width = cols;
     exportCanvas.height = rows;
@@ -1472,7 +1607,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     for (let y = 0; y < rows; y++) {
       for (let x = 0; x < cols; x++) {
-        const val = digitizedGrid[y][x] === 1 ? 0 : 255;
+        const val = grid[y][x] === 1 ? 0 : 255;
         const idx = (y * cols + x) * 4;
         data[idx] = val;
         data[idx + 1] = val;
@@ -1481,17 +1616,192 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
     ctx.putImageData(imgData, 0, 0);
+    const suffix = mirror ? '_kh930_mirror' : '';
     return {
+      canvas: exportCanvas,
       dataUrl: exportCanvas.toDataURL('image/png'),
       cols,
       rows,
-      filename: `digitized_grid_${cols}x${rows}.png`
+      filename: `digitized_grid_${cols}x${rows}${suffix}.png`
     };
   }
 
+  function buildVisualGridPngDataUrl() {
+    if (!digitizedGrid || digitizedGrid.length === 0) return null;
+    const rows = digitizedGrid.length;
+    const cols = digitizedGrid[0].length;
+    const cell = Math.max(8, Math.min(20, Math.floor(960 / Math.max(cols, 20))));
+    const ml = 36, mt = 14, mr = 14, mb = 28;
+    const c = document.createElement('canvas');
+    c.width = ml + cols * cell + mr;
+    c.height = mt + rows * cell + mb;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        ctx.fillStyle = digitizedGrid[y][x] === 1 ? '#141115' : '#faf7f9';
+        ctx.fillRect(ml + x * cell, mt + y * cell, cell, cell);
+      }
+    }
+    for (let x = 0; x <= cols; x++) {
+      const px = ml + x * cell + 0.5;
+      const major = (x === 0 || x === cols || x % 10 === 0);
+      const five = !major && x % 5 === 0;
+      ctx.strokeStyle = major ? '#d9487b' : (five ? '#8d828a' : '#d2cbd0');
+      ctx.lineWidth = major ? 1.4 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(px, mt);
+      ctx.lineTo(px, mt + rows * cell);
+      ctx.stroke();
+    }
+    for (let y = 0; y <= rows; y++) {
+      const py = mt + y * cell + 0.5;
+      const knitRow = rows - y;
+      const major = (y === 0 || y === rows || knitRow % 10 === 0);
+      const five = !major && knitRow % 5 === 0;
+      ctx.strokeStyle = major ? '#d9487b' : (five ? '#8d828a' : '#d2cbd0');
+      ctx.lineWidth = major ? 1.4 : 0.8;
+      ctx.beginPath();
+      ctx.moveTo(ml, py);
+      ctx.lineTo(ml + cols * cell, py);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#574853';
+    ctx.font = '600 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    for (let y = 0; y < rows; y++) {
+      const knitRow = rows - y;
+      if (knitRow === 1 || knitRow === rows || knitRow % 5 === 0) {
+        ctx.fillText(String(knitRow), ml - 6, mt + (y + 0.5) * cell);
+      }
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (let x = 0; x < cols; x++) {
+      const colNum = x + 1;
+      if (colNum === 1 || colNum === cols || colNum % 5 === 0) {
+        ctx.fillText(String(colNum), ml + (x + 0.5) * cell, mt + rows * cell + 6);
+      }
+    }
+    return {
+      dataUrl: c.toDataURL('image/png'),
+      cols,
+      rows,
+      filename: `digitized_grid_${cols}x${rows}_visual.png`
+    };
+  }
+
+  function buildScannerChartSvg() {
+    if (!digitizedGrid || digitizedGrid.length === 0) return null;
+    const rows = digitizedGrid.length;
+    const cols = digitizedGrid[0].length;
+    const cell = 14;
+    const ml = 36, mt = 14, mr = 14, mb = 28;
+    const svgW = ml + cols * cell + mr;
+    const svgH = mt + rows * cell + mb;
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${svgW}" height="${svgH}" viewBox="0 0 ${svgW} ${svgH}">`,
+      `<rect width="100%" height="100%" fill="#ffffff"/>`
+    ];
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        if (digitizedGrid[y][x] === 1) {
+          parts.push(`<rect x="${ml + x * cell}" y="${mt + y * cell}" width="${cell}" height="${cell}" fill="#141115"/>`);
+        }
+      }
+    }
+    for (let x = 0; x <= cols; x++) {
+      const px = ml + x * cell;
+      const major = (x === 0 || x === cols || x % 10 === 0);
+      parts.push(`<line x1="${px}" y1="${mt}" x2="${px}" y2="${mt + rows * cell}" stroke="${major ? '#d9487b' : '#c8c2c6'}" stroke-width="${major ? 1.4 : 0.7}"/>`);
+    }
+    for (let y = 0; y <= rows; y++) {
+      const py = mt + y * cell;
+      const knitRow = rows - y;
+      const major = (y === 0 || y === rows || knitRow % 10 === 0);
+      parts.push(`<line x1="${ml}" y1="${py}" x2="${ml + cols * cell}" y2="${py}" stroke="${major ? '#d9487b' : '#c8c2c6'}" stroke-width="${major ? 1.4 : 0.7}"/>`);
+    }
+    for (let y = 0; y < rows; y++) {
+      const knitRow = rows - y;
+      if (knitRow === 1 || knitRow === rows || knitRow % 5 === 0) {
+        parts.push(`<text x="${ml - 6}" y="${mt + (y + 0.5) * cell + 3}" font-family="monospace" font-size="10" text-anchor="end" fill="#574853">${knitRow}</text>`);
+      }
+    }
+    for (let x = 0; x < cols; x++) {
+      const colNum = x + 1;
+      if (colNum === 1 || colNum === cols || colNum % 5 === 0) {
+        parts.push(`<text x="${ml + (x + 0.5) * cell}" y="${mt + rows * cell + 16}" font-family="monospace" font-size="10" text-anchor="middle" fill="#574853">${colNum}</text>`);
+      }
+    }
+    parts.push('</svg>');
+    return { svg: parts.join('\n'), filename: `digitized_grid_${cols}x${rows}_chart.svg` };
+  }
+
+  function buildBrother24StencilSvg() {
+    if (!digitizedGrid || digitizedGrid.length === 0) return null;
+    const rows = digitizedGrid.length;
+    const cols = digitizedGrid[0].length;
+    if (cols !== 24) return { errorCols: cols };
+
+    // Exact Brother standard-gauge 24-stitch punchcard dimensions in millimeters
+    const cardW = 140.0;
+    const colPitch = 4.5;
+    const rowPitch = 5.0;
+    const padTop = 15.0;
+    const padBot = 15.0;
+    const cardH = padTop + (rows - 1) * rowPitch + padBot;
+    const col0X = (cardW - (cols - 1) * colPitch) / 2; // 18.25 mm
+    const holeR = 1.8; // 3.6 mm punch hole diameter
+    const tractorR = 2.25; // 4.5 mm sprocket feed hole diameter
+
+    const parts = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${cardW}mm" height="${cardH.toFixed(1)}mm" viewBox="0 0 ${cardW} ${cardH.toFixed(1)}">`,
+      `<rect x="0.2" y="0.2" width="${(cardW - 0.4).toFixed(1)}" height="${(cardH - 0.4).toFixed(1)}" fill="#ffffff" stroke="#111111" stroke-width="0.4"/>`,
+      `<text x="${(cardW / 2).toFixed(1)}" y="6.5" font-family="monospace" font-size="3.2" text-anchor="middle" fill="#555555">BROTHER 24-ST PUNCHCARD STENCIL (1:1 SCALE · 4.5x5.0mm PITCH · ${rows} ROWS)</text>`
+    ];
+
+    for (let r = 0; r < rows; r++) {
+      const cy = padTop + r * rowPitch;
+      // Left & right tractor sprocket holes
+      parts.push(`<circle cx="8.0" cy="${cy.toFixed(2)}" r="${tractorR}" fill="none" stroke="#111111" stroke-width="0.35"/>`);
+      parts.push(`<circle cx="${(cardW - 8.0).toFixed(1)}" cy="${cy.toFixed(2)}" r="${tractorR}" fill="none" stroke="#111111" stroke-width="0.35"/>`);
+
+      // Subtle guide line every 5 rows + row label (bottom-up knit row)
+      const knitRow = rows - r;
+      if (knitRow === 1 || knitRow === rows || knitRow % 5 === 0) {
+        parts.push(`<line x1="14.5" y1="${cy.toFixed(2)}" x2="${(cardW - 14.5).toFixed(1)}" y2="${cy.toFixed(2)}" stroke="#d9487b" stroke-width="0.18" stroke-dasharray="1.2 1.2"/>`);
+        parts.push(`<text x="13.5" y="${(cy + 1.0).toFixed(2)}" font-family="monospace" font-size="2.6" text-anchor="end" fill="#555555">${knitRow}</text>`);
+      }
+
+      for (let c = 0; c < cols; c++) {
+        const cx = col0X + c * colPitch;
+        if (digitizedGrid[r][c] === 1) {
+          parts.push(`<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${holeR}" fill="#111111"/>`);
+        } else {
+          parts.push(`<circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="0.35" fill="#cccccc"/>`);
+        }
+      }
+    }
+    parts.push('</svg>');
+    return { svg: parts.join('\n'), filename: `brother_24x${rows}_stencil_1to1.svg` };
+  }
+
+  // PNG style switch (1:1 Bitmap vs Visual Grid)
+  document.querySelectorAll('#png-style-switch .seg-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      activePngStyle = btn.getAttribute('data-png-style') || 'bitmap';
+      document.querySelectorAll('#png-style-switch .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+      updatePrimaryDownloadLabel();
+    });
+  });
+
   // --- Direct PNG Downloader ---
   btnDownloadDigitized.addEventListener('click', () => {
-    const exported = buildExportPngDataUrl();
+    const mirror = Boolean(chkExportMirror && chkExportMirror.checked);
+    const exported = activePngStyle === 'grid' ? buildVisualGridPngDataUrl() : buildExportPngDataUrl(mirror);
     if (!exported) return;
 
     const link = document.createElement('a');
@@ -1502,10 +1812,86 @@ document.addEventListener('DOMContentLoaded', () => {
     showToast(`Downloaded ${exported.filename}`, 'success');
   });
 
+  // --- True 1-bit BMP Downloader ---
+  if (btnDownloadBmp) {
+    btnDownloadBmp.addEventListener('click', () => {
+      const mirror = Boolean(chkExportMirror && chkExportMirror.checked);
+      const grid = getGridForExport(mirror);
+      if (grid.length === 0) return;
+      const blob = encode1BitBMP(grid);
+      const rows = grid.length;
+      const cols = grid[0].length;
+      const suffix = mirror ? '_kh930_mirror' : '';
+      const fn = `digitized_grid_${cols}x${rows}${suffix}.bmp`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = fn;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${fn}`, 'success');
+    });
+  }
+
+  // --- Numbered Chart SVG Downloader ---
+  if (btnDownloadSvg) {
+    btnDownloadSvg.addEventListener('click', () => {
+      const res = buildScannerChartSvg();
+      if (!res) return;
+      const blob = new Blob([res.svg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = res.filename;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${res.filename}`, 'success');
+    });
+  }
+
+  // --- Copy 1-to-1 PNG to Clipboard ---
+  if (btnCopyPng) {
+    btnCopyPng.addEventListener('click', () => {
+      const mirror = Boolean(chkExportMirror && chkExportMirror.checked);
+      const exported = buildExportPngDataUrl(mirror);
+      if (!exported) return;
+      if (navigator.clipboard && window.ClipboardItem) {
+        exported.canvas.toBlob((blob) => {
+          if (!blob) return;
+          navigator.clipboard.write([new ClipboardItem({ 'image/png': blob })])
+            .then(() => showToast(tScanner('toastCopiedPng'), 'success'))
+            .catch(() => showToast(tScanner('toastCopyFailed'), 'info'));
+        }, 'image/png');
+      } else {
+        showToast(tScanner('toastCopyFailed'), 'info');
+      }
+    });
+  }
+
+  // --- Printable 1:1 24-st Brother Punchcard Stencil SVG ---
+  if (btnDownloadStencil) {
+    btnDownloadStencil.addEventListener('click', () => {
+      const res = buildBrother24StencilSvg();
+      if (!res) return;
+      if (res.errorCols) {
+        showToast(tScanner('toastStencilNon24').replace('{cols}', String(res.errorCols)), 'info');
+        return;
+      }
+      const blob = new Blob([res.svg], { type: 'image/svg+xml;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.download = res.filename;
+      link.href = url;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Downloaded ${res.filename}`, 'success');
+    });
+  }
+
   // --- Cross-Tool Hub Handoff -> Knitting Chart Generator ---
   if (btnSendToChartGen) {
     btnSendToChartGen.addEventListener('click', () => {
-      const exported = buildExportPngDataUrl();
+      const exported = buildExportPngDataUrl(false);
       if (!exported) return;
       try {
         window.parent.postMessage({
@@ -4168,13 +4554,37 @@ document.addEventListener('DOMContentLoaded', () => {
       }, 220);
     };
 
+    helpModal.querySelectorAll('.help-tab-btn').forEach(tabBtn => {
+      tabBtn.addEventListener('click', () => {
+        const target = tabBtn.getAttribute('data-help-tab');
+        helpModal.querySelectorAll('.help-tab-btn').forEach(b => {
+          const on = b === tabBtn;
+          b.classList.toggle('active', on);
+          b.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        helpModal.querySelectorAll('.help-panel').forEach(panel => {
+          panel.classList.toggle('hidden', panel.id !== `help-panel-${target}`);
+        });
+      });
+    });
+
     helpTriggers.forEach(btn => btn.addEventListener('click', openModal));
     btnCloseModal.addEventListener('click', closeModal);
     helpModal.addEventListener('click', (e) => {
       if (e.target === helpModal) closeModal();
     });
     window.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && !helpModal.classList.contains('hidden')) closeModal();
+      if (e.key === 'Escape' && !helpModal.classList.contains('hidden')) {
+        closeModal();
+        return;
+      }
+      const tag = document.activeElement ? document.activeElement.tagName : '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === '?') {
+        e.preventDefault();
+        if (helpModal.classList.contains('hidden')) openModal();
+        else closeModal();
+      }
     });
   }
 

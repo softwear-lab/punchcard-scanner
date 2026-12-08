@@ -584,7 +584,7 @@ def run_suite():
 
             with sync_playwright() as p:
                 browser = p.chromium.launch(headless=True)
-                page = browser.new_page(viewport={"width": 1440, "height": 900})
+                page = browser.new_page(viewport={"width": 1440, "height": 900}, accept_downloads=True)
                 console_errors = []
                 page.on("pageerror", lambda err: console_errors.append(str(err)))
 
@@ -776,6 +776,50 @@ def run_suite():
                 sample_rows = int(page.input_value("#digi-rows"))
                 assert (sample_cols, sample_rows) == (24, 40), f"Sample punchcard expected 24x40, got {sample_cols}x{sample_rows}"
                 print(f"[PASS] Try a sample punchcard auto-detected {sample_cols}x{sample_rows}")
+
+                # Test 2-Tab Help Modal (? shortcut + tabs + Esc)
+                page.locator("body").click(position={"x": 10, "y": 10})
+                page.keyboard.press("?")
+                page.wait_for_timeout(150)
+                assert page.is_visible("#help-modal"), "'?' shortcut did not open Help modal"
+                page.click(".help-tab-btn[data-help-tab='tips']")
+                page.wait_for_timeout(100)
+                assert page.is_visible("#help-panel-tips"), "Shortcuts & Tips tab did not activate"
+                page.keyboard.press("Escape")
+                page.wait_for_timeout(280)
+                assert not page.is_visible("#help-modal"), "Esc did not close Help modal"
+                print("[PASS] 2-Tab Help Modal (? shortcut, Shortcuts & Tips tab, Esc close)")
+
+                # Test Export options drawer on 24x40 sample: 1-bit BMP (KH-930 mirrored), Chart SVG, 1:1 24-st Stencil SVG, Visual Grid PNG
+                page.click("#export-options-details > summary")
+                page.wait_for_timeout(150)
+                page.check("#chk-export-mirror")
+                with page.expect_download() as dl_bmp:
+                    page.click("#btn-download-bmp")
+                assert dl_bmp.value.suggested_filename.endswith("_kh930_mirror.bmp")
+                im_bmp = Image.open(dl_bmp.value.path())
+                assert im_bmp.format == "BMP" and im_bmp.mode == "1" and im_bmp.size == (24, 40), f"Unexpected BMP: {im_bmp.format} {im_bmp.mode} {im_bmp.size}"
+
+                with page.expect_download() as dl_svg:
+                    page.click("#btn-download-svg")
+                svg_txt = Path(dl_svg.value.path()).read_text(encoding="utf-8")
+                assert svg_txt.startswith("<svg") and "</svg>" in svg_txt
+
+                with page.expect_download() as dl_stencil:
+                    page.click("#btn-download-stencil")
+                stencil_txt = Path(dl_stencil.value.path()).read_text(encoding="utf-8")
+                assert 'width="140mm"' in stencil_txt and "BROTHER 24-ST PUNCHCARD STENCIL" in stencil_txt
+
+                page.click(".seg-btn[data-png-style='grid']")
+                page.wait_for_timeout(100)
+                with page.expect_download() as dl_vis:
+                    page.click("#btn-download-digitized")
+                im_vis = Image.open(dl_vis.value.path())
+                assert im_vis.width > 240, f"Visual Grid PNG should be upscaled, got {im_vis.size}"
+                page.click(".seg-btn[data-png-style='bitmap']")
+                page.uncheck("#chk-export-mirror")
+                page.click("#export-options-details > summary")
+                print(f"[PASS] Multi-format exports verified: 1-bit BMP ({im_bmp.size}), Chart SVG, 1:1 24-st Stencil SVG, Visual Grid PNG ({im_vis.size})")
 
                 # Rotate 90° clockwise swaps canvas orientation
                 before_wh = page.evaluate("() => { const c = document.getElementById('canvas-digitizer-source'); return [c.width, c.height]; }")
