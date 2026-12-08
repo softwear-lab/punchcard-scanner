@@ -36,7 +36,7 @@
 
   <!-- Shared Neo-CLI Tokens & App Stylesheet -->
   <link rel="stylesheet" href="tokens.css?v=3">
-  <link rel="stylesheet" href="styles.css?v=20">
+  <link rel="stylesheet" href="styles.css?v=21">
 </head>
 <body>
   <div class="app-container">
@@ -58,14 +58,13 @@
       </div>
     </div>
 
-    <!-- Standalone Header (auto-hidden when embedded in hub) -->
+    <!-- Compact Standalone Header (auto-hidden when embedded in hub) -->
     <header class="app-header">
       <div class="logo-container">
         <span class="logo-mark" aria-hidden="true">
-          <svg class="sl-icon sl-icon-lg" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="9" cy="9" r="1.25"/><circle cx="15" cy="9" r="1.25"/><circle cx="9" cy="15" r="1.25"/><circle cx="15" cy="15" r="1.25"/></svg>
+          <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="9" cy="9" r="1.25"/><circle cx="15" cy="9" r="1.25"/><circle cx="9" cy="15" r="1.25"/><circle cx="15" cy="15" r="1.25"/></svg>
         </span>
         <h1>punchcard-scanner</h1>
-        <span class="badge">v1.0</span>
         <div class="header-right-controls">
           <button type="button" class="icon-btn" id="btn-help-header" aria-label="Help &amp; Instructions" title="Help &amp; Instructions">
             <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
@@ -75,13 +74,15 @@
           </button>
         </div>
       </div>
-      <p class="subtitle">Convert photos of physical punchcards and charts into 1-to-1 pixel binary charts</p>
     </header>
+
+    <!-- Hidden Canonical File Input -->
+    <input type="file" id="digitizer-file-input" accept="image/*" class="file-input" style="display: none;">
 
     <!-- Main Dashboard Layout -->
     <main class="dashboard">
 
-      <!-- Sidebar: Controls & Settings -->
+      <!-- Sidebar: Focused Controls (shown once photo is uploaded) -->
       <aside class="control-panel">
         <!-- Mobile Drawer Header -->
         <div class="sidebar-mobile-header">
@@ -91,123 +92,82 @@
           </button>
         </div>
 
-        <!-- Scrollable Steps Body -->
+        <!-- Scrollable Controls Body -->
         <div class="control-panel-scroll">
 
-          <!-- Step 1: Import Photo -->
-          <section class="panel-section" id="section-import">
-            <div class="panel-section-header" tabindex="0" role="button" aria-expanded="true">
-              <h2><span class="step-num">1</span> Import Photo</h2>
-              <svg class="sl-icon sl-icon-sm step-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+          <!-- Compact Loaded Photo Bar -->
+          <div class="photo-bar" id="section-import">
+            <div class="upload-status" id="upload-status-box" style="display: none;">
+              <div class="status-details">
+                <div class="status-thumbnail-wrapper">
+                  <img id="thumbnail-img" src="" alt="Photo thumbnail">
+                </div>
+                <div class="status-meta">
+                  <span class="status-filename" id="status-filename"></span>
+                  <span class="status-filesize" id="status-filesize"></span>
+                </div>
+              </div>
+              <div class="status-actions">
+                <button type="button" class="btn btn-secondary btn-xs" id="btn-change-file" title="Change photo">Change</button>
+                <button type="button" class="icon-btn btn-remove-file" id="btn-remove-file" title="Remove photo" aria-label="Remove photo">
+                  <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                </button>
+              </div>
             </div>
-            <div class="panel-section-body">
-              <div class="drop-zone" id="digitizer-drop-zone">
-                <input type="file" id="digitizer-file-input" accept="image/*" class="file-input">
-                <div class="drop-zone-content">
-                  <span class="upload-icon" aria-hidden="true">
-                    <svg class="sl-icon sl-icon-xl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                  </span>
-                  <p class="main-text">Upload Grid Photo</p>
-                  <p class="sub-text">Drag &amp; drop or click to browse</p>
-                </div>
-              </div>
+          </div>
 
-              <!-- Upload Status Box (compact thumbnail shown post-upload) -->
-              <div class="upload-status" id="upload-status-box" style="display: none;">
-                <div class="status-details">
-                  <div class="status-thumbnail-wrapper">
-                    <img id="thumbnail-img" src="" alt="Photo thumbnail">
-                  </div>
-                  <div class="status-meta">
-                    <span class="status-filename" id="status-filename"></span>
-                    <span class="status-filesize" id="status-filesize"></span>
-                  </div>
-                </div>
-                <div class="status-actions">
-                  <button type="button" class="btn btn-secondary btn-xs" id="btn-change-file" title="Change photo">Change</button>
-                  <button type="button" class="icon-btn btn-remove-file" id="btn-remove-file" title="Remove photo" aria-label="Remove photo">
-                    <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                  </button>
-                </div>
-              </div>
+          <!-- Group 1: Pattern Type (Compact 3-Pill Segmented Switch) -->
+          <section class="sidebar-group" id="section-pattern-type">
+            <div class="group-heading">Pattern Type</div>
+            <div class="pattern-pill-switch" role="radiogroup" aria-label="Pattern Type">
+              <label class="pattern-type-option active" data-type="punchcard" title="Punchcard: circular punched holes in card grid">
+                <input type="radio" name="pattern-type" value="punchcard" checked>
+                <span>Punchcard</span>
+              </label>
+              <label class="pattern-type-option" data-type="cross_stitch" title="Cross Stitch: X or symbol marks inside chart squares">
+                <input type="radio" name="pattern-type" value="cross_stitch">
+                <span>Cross Stitch</span>
+              </label>
+              <label class="pattern-type-option" data-type="filet" title="Crochet Filet: solid filled squares vs empty mesh">
+                <input type="radio" name="pattern-type" value="filet">
+                <span>Filet</span>
+              </label>
             </div>
           </section>
 
-          <!-- Step 2: Pattern Type -->
-          <section class="panel-section" id="section-pattern-type">
-            <div class="panel-section-header" tabindex="0" role="button" aria-expanded="true">
-              <h2><span class="step-num">2</span> Pattern Type</h2>
-              <svg class="sl-icon sl-icon-sm step-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="panel-section-body">
-              <div class="pattern-type-selector" role="radiogroup" aria-label="Pattern Type">
-                <label class="pattern-type-option active" data-type="punchcard">
-                  <input type="radio" name="pattern-type" value="punchcard" checked>
-                  <span class="pattern-type-icon" aria-hidden="true">
-                    <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><circle cx="7" cy="7" r="2.2"/><circle cx="17" cy="7" r="2.2"/><circle cx="7" cy="17" r="2.2"/><circle cx="17" cy="17" r="2.2"/><circle cx="12" cy="12" r="2.2"/></svg>
-                  </span>
-                  <div class="pattern-type-info">
-                    <span class="pattern-type-title">Punchcard</span>
-                    <span class="pattern-type-desc">Holes in grid</span>
-                  </div>
-                </label>
-                <label class="pattern-type-option" data-type="cross_stitch">
-                  <input type="radio" name="pattern-type" value="cross_stitch">
-                  <span class="pattern-type-icon" aria-hidden="true">
-                    <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="16"/><line x1="16" y1="8" x2="8" y2="16"/></svg>
-                  </span>
-                  <div class="pattern-type-info">
-                    <span class="pattern-type-title">Cross Stitch</span>
-                    <span class="pattern-type-desc">Cross (X) / mark in square</span>
-                  </div>
-                </label>
-                <label class="pattern-type-option" data-type="filet">
-                  <input type="radio" name="pattern-type" value="filet">
-                  <span class="pattern-type-icon" aria-hidden="true">
-                    <svg class="sl-icon sl-icon-md" viewBox="0 0 24 24"><rect x="3" y="3" width="8" height="8" fill="currentColor"/><rect x="13" y="3" width="8" height="8"/><rect x="3" y="13" width="8" height="8"/><rect x="13" y="13" width="8" height="8" fill="currentColor"/></svg>
-                  </span>
-                  <div class="pattern-type-info">
-                    <span class="pattern-type-title">Crochet Filet</span>
-                    <span class="pattern-type-desc">Solid filled square</span>
-                  </div>
-                </label>
+          <!-- Group 2: Grid Size + Auto-Detect -->
+          <section class="sidebar-group" id="section-grid">
+            <div class="group-heading">Grid Size</div>
+            <div class="gauge-inputs">
+              <div class="input-pair">
+                <label for="digi-cols">Cols</label>
+                <input type="number" id="digi-cols" value="24" min="2" max="200">
+              </div>
+              <div class="input-pair">
+                <label for="digi-rows">Rows</label>
+                <input type="number" id="digi-rows" value="60" min="2" max="500">
               </div>
             </div>
+            <button id="btn-auto-detect" class="btn btn-secondary btn-xs btn-full" type="button" title="Re-detect corners, grid size, and optimal sliders" disabled>
+              <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
+              <span>Auto-Detect &amp; Tune</span>
+            </button>
           </section>
 
-          <!-- Step 3: Grid Size -->
-          <section class="panel-section" id="section-grid">
-            <div class="panel-section-header" tabindex="0" role="button" aria-expanded="true">
-              <h2><span class="step-num">3</span> Grid Size</h2>
-              <svg class="sl-icon sl-icon-sm step-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="panel-section-body">
-              <div class="gauge-inputs">
-                <div class="input-pair">
-                  <label for="digi-cols">Columns (Stitches)</label>
-                  <input type="number" id="digi-cols" value="24" min="2" max="200">
-                </div>
-                <div class="input-pair">
-                  <label for="digi-rows">Rows (Height)</label>
-                  <input type="number" id="digi-rows" value="60" min="2" max="500">
-                </div>
-              </div>
-            </div>
-          </section>
-
-          <!-- Step 4: Image Tuning -->
-          <section class="panel-section" id="section-tuning">
-            <div class="panel-section-header" tabindex="0" role="button" aria-expanded="true">
-              <h2><span class="step-num">4</span> Image Tuning</h2>
-              <svg class="sl-icon sl-icon-sm step-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
-            </div>
-            <div class="panel-section-body">
-              <button class="btn btn-secondary btn-xs btn-auto-tune" id="btn-auto-tune" type="button" title="Analyze the current grid and automatically set optimal threshold and sampling sliders" disabled>
+          <!-- Group 3: Collapsed Fine-Tune Drawer -->
+          <details class="fine-tune-details" id="fine-tune-details">
+            <summary class="fine-tune-summary">
+              <span>Fine-Tune</span>
+              <span class="fine-tune-badge hidden" id="fine-tune-badge">0</span>
+              <svg class="sl-icon sl-icon-sm summary-chevron" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></svg>
+            </summary>
+            <div class="fine-tune-body" id="section-tuning">
+              <button class="btn btn-secondary btn-xs btn-auto-tune" id="btn-auto-tune" type="button" title="Re-compute optimal threshold and sampling sliders for the current corners and grid size" disabled>
                 <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
                 <span>Auto-Adjust Sliders</span>
               </button>
 
-              <div class="slider-control" id="control-threshold">
+              <div class="slider-control" id="control-threshold" title="Luminance cutoff separating marked stitches from background paper.">
                 <div class="slider-header">
                   <span id="lbl-threshold">Scan Threshold</span>
                   <span id="digi-threshold-val" class="slider-val">128</span>
@@ -216,7 +176,7 @@
               </div>
 
               <!-- Punchcard: Sampling Width -->
-              <div class="slider-control" id="control-radius">
+              <div class="slider-control" id="control-radius" title="Disk radius in pixels sampled around each punchcard hole center.">
                 <div class="slider-header">
                   <span>Sampling Width</span>
                   <span id="digi-radius-val" class="slider-val">3px</span>
@@ -225,33 +185,30 @@
               </div>
 
               <!-- Cross Stitch: Mark Sensitivity -->
-              <div class="slider-control hidden" id="control-sensitivity">
+              <div class="slider-control hidden" id="control-sensitivity" title="Minimum stroke coverage inside a cell to count as a stitch.">
                 <div class="slider-header">
                   <span>Mark Sensitivity</span>
                   <span id="digi-sensitivity-val" class="slider-val">15%</span>
                 </div>
                 <input type="range" id="digi-sensitivity-slider" min="5" max="60" value="15">
-                <span class="slider-hint">Min stroke coverage to detect stitch</span>
               </div>
 
               <!-- Crochet Filet: Fill Coverage -->
-              <div class="slider-control hidden" id="control-coverage">
+              <div class="slider-control hidden" id="control-coverage" title="Minimum square fill percentage to count as a solid filet mesh.">
                 <div class="slider-header">
                   <span>Fill Coverage</span>
                   <span id="digi-coverage-val" class="slider-val">40%</span>
                 </div>
                 <input type="range" id="digi-coverage-slider" min="15" max="85" value="40">
-                <span class="slider-hint">Min square fill to count as solid mesh</span>
               </div>
 
               <!-- Cross Stitch & Filet: Border Inset Margin -->
-              <div class="slider-control hidden" id="control-margin">
+              <div class="slider-control hidden" id="control-margin" title="Insets cell sampling to ignore printed chart gridlines.">
                 <div class="slider-header">
                   <span>Border Inset Margin</span>
                   <span id="digi-margin-val" class="slider-val">18%</span>
                 </div>
                 <input type="range" id="digi-margin-slider" min="5" max="35" value="18">
-                <span class="slider-hint">Insets sampling to ignore chart gridlines</span>
               </div>
 
               <!-- Auto-Enhance Contrast -->
@@ -270,7 +227,7 @@
                 </label>
               </div>
             </div>
-          </section>
+          </details>
 
         </div>
 
@@ -297,10 +254,30 @@
         <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></svg>
       </button>
 
-      <!-- Main Workspace: View Switcher + Fluid Dual Canvases -->
+      <!-- Main Workspace: Canvas-First Empty State OR Fluid Dual Canvases -->
       <div class="workspace-area">
 
-        <!-- Workspace View Bar -->
+        <!-- Canvas-First Empty State (shown before a photo is loaded) -->
+        <div class="empty-upload-stage" id="empty-upload-stage">
+          <div class="empty-upload-card" id="digitizer-drop-zone">
+            <div class="empty-mode-row">
+              <span class="empty-mode-label">Pattern type</span>
+              <div class="pattern-pill-switch empty-pattern-switch" role="radiogroup" aria-label="Pattern Type">
+                <button type="button" class="empty-pattern-pill active" data-type="punchcard">Punchcard</button>
+                <button type="button" class="empty-pattern-pill" data-type="cross_stitch">Cross Stitch</button>
+                <button type="button" class="empty-pattern-pill" data-type="filet">Filet</button>
+              </div>
+            </div>
+
+            <button type="button" class="empty-drop-trigger" id="digi-src-placeholder">
+              <svg class="sl-icon sl-icon-xl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              <span class="empty-drop-primary">Drop a photo here or click to upload</span>
+              <span class="empty-drop-secondary">Auto-detects corners, grid size &amp; threshold locally in your browser</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Workspace View Bar (shown once photo is loaded) -->
         <div class="workspace-toolbar">
           <div class="view-switcher" role="tablist" aria-label="Workspace layout">
             <button type="button" class="view-switch-btn active" data-layout="split" role="tab" aria-selected="true">
@@ -316,59 +293,42 @@
               <span>Preview</span>
             </button>
           </div>
-          <div class="workspace-status-meta">
-            <span class="meta-pill" id="workspace-dim-badge">24 &times; 60 px</span>
-          </div>
         </div>
 
-        <!-- Fluid Dual Visualizer Grid -->
+        <!-- Fluid Dual Visualizer Grid (shown once photo is loaded) -->
         <div class="visualizer-grid" id="visualizer-grid" data-layout="split">
 
           <!-- Panel 1: Source Calibration -->
           <div class="visualizer-card" id="card-source">
             <div class="card-header-row">
-              <div class="card-heading">
-                <h3>1. Align Corner Pins</h3>
-                <p class="card-desc">Drag corner handles to align grid boundaries.</p>
-              </div>
+              <h3>Source</h3>
               <div class="preview-header-actions">
                 <div class="zoom-controls">
                   <button id="btn-zoom-out-source" class="zoom-btn" title="Zoom Out" type="button" aria-label="Zoom Out" disabled>&minus;</button>
                   <button id="zoom-val-source" class="zoom-val" title="Click to reset zoom (100%)" type="button">100%</button>
                   <button id="btn-zoom-in-source" class="zoom-btn" title="Zoom In" type="button" aria-label="Zoom In" disabled>+</button>
                 </div>
-                <button id="btn-auto-detect" class="btn btn-secondary btn-xs" type="button" disabled>
-                  <svg class="sl-icon sl-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><line x1="22" y1="12" x2="18" y2="12"/><line x1="6" y1="12" x2="2" y2="12"/><line x1="12" y1="6" x2="12" y2="2"/><line x1="12" y1="22" x2="12" y2="18"/></svg>
-                  <span>Auto-Detect</span>
-                </button>
               </div>
             </div>
             <div class="canvas-container digi-input-container" id="source-canvas-container">
               <canvas id="canvas-digitizer-source"></canvas>
-              <button type="button" class="canvas-placeholder clickable-placeholder" id="digi-src-placeholder">
-                <svg class="sl-icon sl-icon-xl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
-                <span>Drop a photo here or click to upload</span>
-              </button>
             </div>
           </div>
 
           <!-- Panel 2: Digitized Binary Preview -->
           <div class="visualizer-card" id="card-preview">
             <div class="card-header-row">
-              <div class="card-heading">
-                <h3>2. Digitized Grid Preview</h3>
-                <p class="card-desc">Click or drag cells to manually toggle stitches.</p>
-              </div>
+              <h3>Preview</h3>
               <div class="preview-header-actions">
+                <label class="checkbox-container">
+                  <input type="checkbox" id="chk-gridlines" checked>
+                  <span class="checkbox-label">Gridlines</span>
+                </label>
                 <div class="zoom-controls">
                   <button id="btn-zoom-out-preview" class="zoom-btn" title="Zoom Out" type="button" aria-label="Zoom Out" disabled>&minus;</button>
                   <button id="zoom-val-preview" class="zoom-val" title="Click to reset zoom (100%)" type="button">100%</button>
                   <button id="btn-zoom-in-preview" class="zoom-btn" title="Zoom In" type="button" aria-label="Zoom In" disabled>+</button>
                 </div>
-                <label class="checkbox-container">
-                  <input type="checkbox" id="chk-gridlines" checked>
-                  <span class="checkbox-label">Gridlines</span>
-                </label>
               </div>
             </div>
 
@@ -416,49 +376,30 @@
         <div class="help-step">
           <span class="help-num">1</span>
           <div class="help-text">
-            <h3>Import Photo</h3>
-            <p>Drag &amp; drop or click to upload a photo of your physical punchcard or chart.</p>
+            <h3>Pick Pattern Type &amp; Upload</h3>
+            <p>Choose <strong>Punchcard</strong> (punched holes), <strong>Cross Stitch</strong> (X/marks in squares), or <strong>Filet</strong> (solid squares), then drop or select a photo. Corners, grid dimensions, and optimal thresholds are detected automatically.</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">2</span>
           <div class="help-text">
-            <h3>Choose Pattern Type</h3>
-            <p>Select how pattern marks are represented:
-              <br>&bull; <strong>Punchcard</strong>: Circular punched holes in card cells (central radial sampling).
-              <br>&bull; <strong>Cross Stitch</strong>: Crosses ('X'), plusses ('+'), or marks inside cells (stroke analysis with border margin inset).
-              <br>&bull; <strong>Crochet Filet</strong>: Solid filled squares vs empty mesh (area fill coverage).
-            </p>
+            <h3>Check Alignment &amp; Grid Size</h3>
+            <p>Drag the TL, TR, BL, BR corner pins on the <strong>Source</strong> panel or adjust <strong>Cols / Rows</strong> if needed. Switch to <strong>Source</strong> view for full-width alignment.</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">3</span>
           <div class="help-text">
-            <h3>Set Grid Size &amp; Align Corner Pins</h3>
-            <p>Enter exact columns and rows, then adjust the TL, TR, BL, BR handles (or click <strong>Auto-Detect</strong>). Switch to <strong>Source</strong> view for full-screen pin alignment.</p>
+            <h3>Fine-Tune &amp; Edit Stitches</h3>
+            <p>Expand <strong>Fine-Tune</strong> to adjust threshold, sampling width/margin, <strong>Auto-Enhance Contrast</strong> (for shadowed photos), or <strong>Invert Polarity</strong>. Click or drag cells in the <strong>Preview</strong> to manually toggle stitches (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>).</p>
           </div>
         </div>
         <div class="help-step">
           <span class="help-num">4</span>
           <div class="help-text">
-            <h3>Tune Detection &amp; Edit Cells</h3>
-            <p>Adjust threshold and pattern-specific sliders. Click or drag any cell in the preview to manually toggle stitches. Use <strong>Undo / Redo</strong> (<code>Ctrl+Z</code> / <code>Ctrl+Shift+Z</code>) or <strong>Reset to Scan</strong> anytime.</p>
-          </div>
-        </div>
-        <div class="help-step">
-          <span class="help-num">5</span>
-          <div class="help-text">
             <h3>Export 1-bit PNG</h3>
-            <p>Download a 1-to-1 pixel B&amp;W PNG at your exact Columns &times; Rows dimensions, ready for AYAB or machine knitting software.</p>
+            <p>Download a 1-to-1 pixel B&amp;W PNG at your exact Columns &times; Rows dimensions, ready for Brother KH-930 / img2track or AYAB.</p>
           </div>
-        </div>
-        <div class="help-tips">
-          <h4>Tips for Best Results</h4>
-          <ul>
-            <li><strong>Cross Stitch</strong>: Increase <em>Border Inset Margin</em> if printed chart gridlines trigger false stitches.</li>
-            <li><strong>Crochet Filet</strong>: Adjust <em>Fill Coverage</em> (default 40%) to separate solid blocks from textured paper.</li>
-            <li><strong>Auto-Detect</strong>: Place cards on a high-contrast background with even lighting and all 4 corners visible.</li>
-          </ul>
         </div>
       </div>
     </div>
@@ -473,6 +414,6 @@
   <!-- Drawer Backdrop Overlay -->
   <div class="drawer-backdrop" id="drawer-backdrop"></div>
 
-  <script src="app.js?v=29"></script>
+  <script src="app.js?v=30"></script>
 </body>
 </html>

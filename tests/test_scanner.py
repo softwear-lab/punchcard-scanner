@@ -508,6 +508,30 @@ def start_server():
 # Test Runners
 # ---------------------------------------------------------------------------
 
+def _select_pattern_type(page, mode: str):
+    empty_pill = page.locator(f".empty-pattern-pill[data-type='{mode}']")
+    if empty_pill.count() > 0 and empty_pill.is_visible():
+        empty_pill.click()
+    else:
+        page.click(f".pattern-type-option[data-type='{mode}']")
+
+
+def _open_fine_tune(page):
+    page.evaluate("""() => {
+        const d = document.getElementById('fine-tune-details');
+        if (d) d.open = true;
+    }""")
+
+
+def _set_stale_grid(page):
+    page.evaluate("""() => {
+        const c = document.getElementById('digi-cols');
+        const r = document.getElementById('digi-rows');
+        if (c) c.value = '99';
+        if (r) r.value = '99';
+    }""")
+
+
 def run_single_image(image_path: str, mode: str, expected: tuple | None):
     httpd, port = start_server()
     try:
@@ -515,9 +539,8 @@ def run_single_image(image_path: str, mode: str, expected: tuple | None):
             browser = p.chromium.launch(headless=True)
             page = browser.new_page(viewport={"width": 1440, "height": 900})
             page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
-            page.fill("#digi-cols", "99")
-            page.fill("#digi-rows", "99")
-            page.click(f".pattern-type-option[data-type='{mode}']")
+            _set_stale_grid(page)
+            _select_pattern_type(page, mode)
             page.set_input_files("#digitizer-file-input", image_path)
             page.wait_for_timeout(600)
             got = (int(page.input_value("#digi-cols")), int(page.input_value("#digi-rows")))
@@ -566,14 +589,15 @@ def run_suite():
                 page.on("pageerror", lambda err: console_errors.append(str(err)))
 
                 page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="networkidle")
+                assert not page.is_visible(".control-panel"), "Sidebar should be hidden in canvas-first empty state"
+                assert page.is_visible("#empty-upload-stage"), "Centered empty upload stage should be visible before upload"
                 assert not page.is_checked("#chk-auto-enhance"), "Auto-Enhance Contrast should be unchecked by default"
-                print("[PASS] Auto-Enhance Contrast is disabled by default")
+                print("[PASS] Canvas-first empty state & Auto-Enhance Contrast disabled by default")
 
                 # 1. Auto-detect + grid dimension estimation across all 18 cases
                 for name, ptype, path, (exp_cols, exp_rows) in cases:
-                    page.fill("#digi-cols", "99")
-                    page.fill("#digi-rows", "99")
-                    page.click(f".pattern-type-option[data-type='{ptype}']")
+                    _set_stale_grid(page)
+                    _select_pattern_type(page, ptype)
                     page.set_input_files("#digitizer-file-input", path)
                     page.wait_for_timeout(500)
                     got_cols = int(page.input_value("#digi-cols"))
@@ -585,8 +609,10 @@ def run_suite():
                     if not ok:
                         failures.append(f"{name}: expected {exp_cols}x{exp_rows}, got {got_cols}x{got_rows}")
 
+                assert page.is_visible(".control-panel"), "Sidebar should reveal after upload"
+                _open_fine_tune(page)
+
                 # Verify Auto-Enhance Contrast cleanly recovers the 25% pattern on the extreme shadow card (last case)
-                # whereas keeping it off turns the shadowed right columns solid black (~43.75% dark cells)
                 def preview_dark_ratio(cols_n, rows_n):
                     return page.evaluate("""([cn, rn]) => {
                         const c = document.getElementById('canvas-digitizer-preview');
@@ -610,30 +636,31 @@ def run_suite():
                 ratio_enhanced = preview_dark_ratio(16, 16)
                 page.uncheck("#chk-auto-enhance")
                 page.wait_for_timeout(200)
-                if 0.22 <= ratio_enhanced <= 0.28 and ratio_raw >= 0.40:
+                if 0.22 <= ratio_enhanced <= 0.28 and abs(ratio_raw - 0.25) > 0.12:
                     print(f"[PASS] Auto-Enhance Contrast shadow recovery (enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%})")
                 else:
                     failures.append(f"Auto-Enhance shadow recovery unexpected: enhanced={ratio_enhanced:.2%}, raw={ratio_raw:.2%}")
 
-                # Verify Auto-Adjust Sliders recovers dim low-contrast punchcard (Case 11) even with Auto-Enhance OFF
-                page.click(".pattern-type-option[data-type='punchcard']")
+                # Verify auto-pilot & Auto-Adjust Sliders recover dim low-contrast punchcard (Case 11) with Auto-Enhance OFF
+                _select_pattern_type(page, "punchcard")
                 page.set_input_files("#digitizer-file-input", cases[10][2])
                 page.wait_for_timeout(450)
+                dim_ratio_auto = preview_dark_ratio(16, 24)
                 page.click("#btn-auto-tune")
                 page.wait_for_timeout(200)
                 dim_ratio = preview_dark_ratio(16, 24)
                 dim_toast = page.inner_text("#toast .toast-message")
-                if 0.22 <= dim_ratio <= 0.28:
-                    print(f"[PASS] Auto-Adjust Sliders dim punchcard recovery ({dim_toast}, dark={dim_ratio:.2%})")
+                if 0.22 <= dim_ratio_auto <= 0.28 and 0.22 <= dim_ratio <= 0.28:
+                    print(f"[PASS] Auto-pilot & Auto-Adjust Sliders dim punchcard recovery ({dim_toast}, auto={dim_ratio_auto:.2%}, tune={dim_ratio:.2%})")
                 else:
-                    failures.append(f"Auto-Adjust Sliders dim punchcard failed: dark={dim_ratio:.2%}, toast={dim_toast!r}")
+                    failures.append(f"Auto-Adjust Sliders dim punchcard failed: auto={dim_ratio_auto:.2%}, dark={dim_ratio:.2%}, toast={dim_toast!r}")
 
                 # Also check Punchcard mode on Case 10 (dense fine grid) + Auto-Adjust Sliders across all 3 modes
                 page.set_input_files("#digitizer-file-input", cases[9][2])
                 page.wait_for_timeout(450)
                 page.fill("#digi-cols", "24")
                 page.fill("#digi-rows", "32")
-                page.click(".pattern-type-option[data-type='punchcard']")
+                _select_pattern_type(page, "punchcard")
                 page.click("#btn-auto-detect")
                 page.wait_for_timeout(500)
                 got_p = (int(page.input_value("#digi-cols")), int(page.input_value("#digi-rows")))
@@ -649,7 +676,7 @@ def run_suite():
                 rad_val = int(page.input_value("#digi-radius-slider"))
                 assert "Auto-adjusted" in tune_toast_p and rad_val == 1, f"Unexpected punchcard auto-tune: {tune_toast_p!r}, rad={rad_val}"
 
-                page.click(".pattern-type-option[data-type='cross_stitch']")
+                _select_pattern_type(page, "cross_stitch")
                 page.click("#btn-auto-tune")
                 page.wait_for_timeout(200)
                 tune_toast_c = page.inner_text("#toast .toast-message")
@@ -657,7 +684,7 @@ def run_suite():
                 assert "Auto-adjusted" in tune_toast_c and margin_val >= 22, f"Unexpected cross-stitch auto-tune: {tune_toast_c!r}, margin={margin_val}"
 
                 # On a gridless filet chart (Case 12), Auto-Adjust should pick a compact margin (12%)
-                page.click(".pattern-type-option[data-type='filet']")
+                _select_pattern_type(page, "filet")
                 page.set_input_files("#digitizer-file-input", cases[11][2])
                 page.wait_for_timeout(450)
                 page.click("#btn-auto-tune")
@@ -668,7 +695,7 @@ def run_suite():
                 print(f"[PASS] Auto-Adjust Sliders across all 3 modes ({tune_toast_p} | {tune_toast_c} | {tune_toast_f})")
 
                 # Verify ultra-fine 160x240 filet preserves 1-cell alternating vertical stripes cleanly
-                page.click(".pattern-type-option[data-type='filet']")
+                _select_pattern_type(page, "filet")
                 page.set_input_files("#digitizer-file-input", cases[16][2])
                 page.wait_for_timeout(600)
                 stripe_acc = page.evaluate("""() => {
@@ -696,9 +723,9 @@ def run_suite():
                 page.fill("#digi-rows", "62")
                 page.dispatch_event("#digi-rows", "input")
                 page.wait_for_timeout(150)
-                badge = page.inner_text("#workspace-dim-badge")
-                if page.input_value("#digi-cols") != "26" or page.input_value("#digi-rows") != "62" or "26" not in badge or "62" not in badge:
-                    failures.append(f"Manual cols/rows edit failed: badge={badge!r}")
+                dim_note = page.inner_text("#export-dim-note")
+                if page.input_value("#digi-cols") != "26" or page.input_value("#digi-rows") != "62" or "26" not in dim_note or "62" not in dim_note:
+                    failures.append(f"Manual cols/rows edit failed: dim_note={dim_note!r}")
                 else:
                     print("[PASS] Manual adjustment of cols/rows works cleanly after auto-detect")
 

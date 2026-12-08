@@ -409,6 +409,23 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   // --- Pattern Type Switching & Tuning Handlers ---
+  const emptyPatternPills = document.querySelectorAll('.empty-pattern-pill');
+  const fineTuneBadge = document.getElementById('fine-tune-badge');
+
+  function updateFineTuneBadge() {
+    if (!fineTuneBadge) return;
+    let count = 0;
+    if (chkAutoEnhance && chkAutoEnhance.checked) count++;
+    if (chkInvert && chkInvert.checked) count++;
+    if (count > 0) {
+      fineTuneBadge.textContent = String(count);
+      fineTuneBadge.classList.remove('hidden');
+    } else {
+      fineTuneBadge.classList.add('hidden');
+    }
+  }
+  updateFineTuneBadge();
+
   function setPatternType(newType) {
     if (newType === currentPatternType) return;
     currentPatternType = newType;
@@ -418,6 +435,12 @@ document.addEventListener('DOMContentLoaded', () => {
       card.classList.toggle('active', isMatch);
       const radio = card.querySelector('input[type="radio"]');
       if (radio) radio.checked = isMatch;
+    });
+
+    emptyPatternPills.forEach(pill => {
+      const isMatch = pill.getAttribute('data-type') === newType;
+      pill.classList.toggle('active', isMatch);
+      pill.setAttribute('aria-checked', isMatch ? 'true' : 'false');
     });
 
     if (newType === 'punchcard') {
@@ -441,7 +464,8 @@ document.addEventListener('DOMContentLoaded', () => {
     }
 
     if (digiImage) {
-      digitize();
+      const tuned = !isEdited ? autoAdjustSliders({ silent: true }) : null;
+      if (!tuned) digitize();
       drawDigitizerOverlay();
     }
 
@@ -457,6 +481,17 @@ document.addEventListener('DOMContentLoaded', () => {
     card.addEventListener('click', () => {
       if (isEdited) return;
       const type = card.getAttribute('data-type');
+      if (type) {
+        setPatternType(type);
+        trackEvent('select-pattern-type', { patternType: type });
+      }
+    });
+  });
+
+  emptyPatternPills.forEach(pill => {
+    pill.addEventListener('click', () => {
+      if (isEdited) return;
+      const type = pill.getAttribute('data-type');
       if (type) {
         setPatternType(type);
         trackEvent('select-pattern-type', { patternType: type });
@@ -499,12 +534,14 @@ document.addEventListener('DOMContentLoaded', () => {
 
   if (chkAutoEnhance) {
     chkAutoEnhance.addEventListener('change', () => {
+      updateFineTuneBadge();
       if (digiImage) digitize();
     });
   }
 
   if (chkInvert) {
     chkInvert.addEventListener('change', () => {
+      updateFineTuneBadge();
       if (digiImage) digitize();
     });
   }
@@ -527,7 +564,6 @@ document.addEventListener('DOMContentLoaded', () => {
         const statusFilename = document.getElementById('status-filename');
         const statusFilesize = document.getElementById('status-filesize');
         const uploadStatusBox = document.getElementById('upload-status-box');
-        const dropZone = document.getElementById('digitizer-drop-zone');
 
         if (thumbnailImg) thumbnailImg.src = e.target.result;
         if (statusFilename) {
@@ -535,15 +571,12 @@ document.addEventListener('DOMContentLoaded', () => {
           statusFilename.title = file.name || 'punchcard-photo.png';
         }
         if (statusFilesize) statusFilesize.textContent = formatBytes(file.size);
-        if (dropZone) dropZone.style.display = 'none';
         if (uploadStatusBox) uploadStatusBox.style.display = 'flex';
 
         const displayWidth = Math.min(540, img.width);
         const scale = displayWidth / img.width;
         canvasDigiSource.width = displayWidth;
         canvasDigiSource.height = img.height * scale;
-
-        if (digiSrcPlaceholder) digiSrcPlaceholder.classList.add('hidden');
 
         activeDigiHandle = -1;
         btnDownloadDigitized.disabled = false;
@@ -591,7 +624,6 @@ document.addEventListener('DOMContentLoaded', () => {
       canvasDigiSource.style.width = '';
       canvasDigiSource.style.height = '';
     }
-    if (digiSrcPlaceholder) digiSrcPlaceholder.classList.remove('hidden');
 
     if (canvasDigiPreview) {
       const ctx = canvasDigiPreview.getContext('2d');
@@ -607,9 +639,10 @@ document.addEventListener('DOMContentLoaded', () => {
     if (btnAutoTune) btnAutoTune.disabled = true;
 
     const uploadStatusBox = document.getElementById('upload-status-box');
-    const dropZone = document.getElementById('digitizer-drop-zone');
     if (uploadStatusBox) uploadStatusBox.style.display = 'none';
-    if (dropZone) dropZone.style.display = 'block';
+
+    const fineTuneDetails = document.getElementById('fine-tune-details');
+    if (fineTuneDetails) fineTuneDetails.open = false;
 
     updateHasImageState();
     updateZoomButtonStates();
@@ -3319,8 +3352,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         drawDigitizerOverlay();
-        digitize();
-        showToast(`Auto-detected (${methodLabel}${gridNote})`, 'success');
+        const tuneSummary = autoAdjustSliders({ silent: true });
+        if (!tuneSummary) digitize();
+        showToast(`Auto-detected (${methodLabel}${gridNote}${tuneSummary ? ' · tuned' : ''})`, 'success');
       } else {
         digiHandles = [
           { x: w * 0.12, y: h * 0.12, label: 'TL' },
@@ -3448,8 +3482,9 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   // --- Auto-Adjust Sliders (Unbiased 2-Means, Fisher Radius & Measured Gridline Margin) ---
-  function autoAdjustSliders() {
-    if (!digiImage || !digiHandles || digiHandles.length !== 4) return;
+  function autoAdjustSliders(opts = {}) {
+    const silent = Boolean(opts && opts.silent);
+    if (!digiImage || !digiHandles || digiHandles.length !== 4) return null;
 
     try {
       const cols = Math.max(1, parseInt(digiColsInput.value) || 24);
@@ -3779,10 +3814,16 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       digitize();
-      showToast(`Auto-adjusted (${summary})`, 'success');
+      if (!silent) {
+        showToast(`Auto-adjusted (${summary})`, 'success');
+      }
+      return summary;
     } catch (err) {
       console.error('Auto-adjust error:', err);
-      showToast('Could not auto-adjust sliders', 'error');
+      if (!silent) {
+        showToast('Could not auto-adjust sliders', 'error');
+      }
+      return null;
     }
   }
 
