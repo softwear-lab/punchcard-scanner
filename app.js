@@ -57,6 +57,27 @@ function applyTheme(theme) {
   }
 }
 
+function isLocalDevHost() {
+  return window.location.protocol === 'file:' ||
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+}
+
+function isTrustedSoftwearOrigin(origin) {
+  if (origin === 'https://softwear-lab.github.io') return true;
+  if (window.location.origin && window.location.origin !== 'null' && origin === window.location.origin) return true;
+  if (window.location.protocol === 'file:' && origin === 'null') return true;
+  if (isLocalDevHost() && /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/.test(origin)) return true;
+  return false;
+}
+
+function getSoftwearParentTargetOrigin() {
+  if (window.location.origin && window.location.origin !== 'null') {
+    return window.location.origin;
+  }
+  return window.location.protocol === 'file:' ? '*' : 'https://softwear-lab.github.io';
+}
+
 function toggleTheme() {
   const targetTheme = currentTheme === 'light' ? 'dark' : 'light';
   trackEvent('toggle-theme', { theme: targetTheme });
@@ -64,7 +85,7 @@ function toggleTheme() {
 
   try {
     if (window.parent && window.parent !== window) {
-      window.parent.postMessage({ type: 'theme-change', theme: targetTheme }, '*');
+      window.parent.postMessage({ type: 'theme-change', theme: targetTheme }, getSoftwearParentTargetOrigin());
     }
   } catch (e) {}
 }
@@ -307,7 +328,7 @@ function applyScannerLanguage(lang, broadcast = false) {
   if (broadcast) {
     try {
       if (window.parent && window.parent !== window) {
-        window.parent.postMessage({ type: 'lang-change', lang: normalized }, '*');
+        window.parent.postMessage({ type: 'lang-change', lang: normalized }, getSoftwearParentTargetOrigin());
       }
     } catch (e) {}
   }
@@ -341,6 +362,7 @@ window.addEventListener('storage', (e) => {
 });
 
 window.addEventListener('message', (e) => {
+  if (!isTrustedSoftwearOrigin(e.origin)) return;
   if (!e.data) return;
   if (e.data.type === 'theme-change' && (e.data.theme === 'light' || e.data.theme === 'dark')) {
     applyTheme(e.data.theme);
@@ -1901,7 +1923,7 @@ document.addEventListener('DOMContentLoaded', () => {
           cols: exported.cols,
           rows: exported.rows,
           preferOriginal: true
-        }, '*');
+        }, getSoftwearParentTargetOrigin());
         trackEvent('handoff-to-chart-generator', { cols: exported.cols, rows: exported.rows });
         showToast(tScanner('toastSentToChartGen'), 'success');
       } catch (err) {
