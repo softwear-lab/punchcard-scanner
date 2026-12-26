@@ -8,7 +8,7 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
 
 ## Features
 
-- **Drag & Drop Upload**: Drop any photo or scan of a punchcard or chart to calibrate automatically.
+- **Drag & Drop, Clipboard Paste (`Ctrl+V`), & Session Auto-Save**: Drop or paste any photo or scan of a punchcard or chart to calibrate automatically, rotate sideways photos 90°, and resume work automatically across reloads.
 - **Three Pattern Types**:
   - **Punchcard**: Circular punched holes in a grid using central radial sampling with adjustable neighborhood radius.
   - **Cross Stitch**: Crosses (`X`), plusses (`+`), dots, or symbols inside grid squares, using border-margin insetting to ignore printed chart dividing lines and multi-sample stroke/diagonal detection.
@@ -25,7 +25,8 @@ Part of the [Softwear Lab](https://softwear-lab.github.io) suite — works stand
   - **Split / Source / Preview** view switcher with independent canvas zoom controls.
   - Click or drag directly on the digitized preview to paint/erase individual stitches.
   - **Undo / Redo** (`Ctrl+Z` / `Ctrl+Shift+Z`), calibration input locking while editing to protect manual touch-ups, and **Reset to Scan**.
-- **1-Bit PNG Export**: One-click download of a crisp 1-pixel-per-cell PNG (e.g., `24×60` or `89×149`), processed 100% locally in the browser via HTML5 Canvas.
+- **Exports & Hub Handoff**: One-click download of 1-to-1 pixel **1-bit PNG**, true **1-bit Windows BMP** (`img2track` / `AYAB`), **Brother-numbered Chart SVG**, **Copy PNG to clipboard**, and **1-click handoff to Knitting Chart Generator**, all processed 100% locally in the browser.
+- **Bilingual EN / PL, 2-tab Help modal (`?`), & Light / Dark themes**: Synced automatically when embedded in the Softwear Lab Hub.
 
 ---
 
@@ -95,8 +96,8 @@ python3 tests/test_scanner.py --image /path/to/chart.jpg --mode cross_stitch --e
 
 A headless CLI runner and AI agent skill (`punchcard-chart-scanner`) powered by this repository are maintained in [softwear-lab/machine-knitting-workspace](https://github.com/softwear-lab/machine-knitting-workspace):
 
-- **Agent Skill**: [`.agents/skills/punchcard-chart-scanner`](https://github.com/softwear-lab/machine-knitting-workspace/tree/main/.agents/skills/punchcard-chart-scanner) — scans punchcard, cross-stitch, or crochet filet photos with Auto-Detect and Auto-Adjust Sliders enabled by default, and offers optional Auto-Enhance Contrast after the initial output.
-- **CLI Runner**: [`tools/punchcard_chart_scanner.py`](https://github.com/softwear-lab/machine-knitting-workspace/blob/main/tools/punchcard_chart_scanner.py) — exports exact 1-to-1 pixel binary PNGs plus a side-by-side preview screenshot for automated Brother KH-930 / KR-850 workflows.
+- **Agent Skill**: [`.agents/skills/punchcard-chart-scanner`](https://github.com/softwear-lab/machine-knitting-workspace/tree/main/.agents/skills/punchcard-chart-scanner) — scans punchcard, cross-stitch, or crochet filet photos with Auto-Detect and Auto-Adjust Sliders enabled by default, plus optional Coons-patch curved-edge unwarping, output polarity flipping, and Auto-Enhance Contrast.
+- **CLI Runner**: [`tools/punchcard_chart_scanner.py`](https://github.com/softwear-lab/machine-knitting-workspace/blob/main/tools/punchcard_chart_scanner.py) — exports exact 1-to-1 pixel binary PNGs plus a side-by-side preview screenshot for automated Brother KH-930 / KR-850 workflows (supporting `--unwarp-curved`, `--flip-output`, `--invert`, and `--auto-enhance`).
 
 ---
 
